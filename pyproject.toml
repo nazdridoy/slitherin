@@ -1,0 +1,20 @@
+[project]
+name = "slitherin"
+version = "0.1.0"
+description = "Slitherin — modern 2D arcade Snake with smooth procedural graphics and audio"
+readme = "README.md"
+authors = [
+    { name = "nazdridoy", email = "nazdridoy@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "numpy>=2.0",
+    "pygame-ce>=2.5.8",
+]
+
+[project.scripts]
+slitherin = "slitherin:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
