@@ -50,15 +50,42 @@ Menu and HUD controls also work with the mouse.
 
 ## Run
 
-Requires Python 3.13+ and [uv](https://docs.astral.sh/uv/). Uses `pygame-ce` (not legacy `pygame`) for modern Python wheel support.
+Requires [uv](https://docs.astral.sh/uv/) (`uv` installs Python 3.13+ automatically if needed). Uses `pygame-ce` (not legacy `pygame`) for modern Python wheel support.
+
+### 1. Install `uv`
+
+**Linux / macOS**
 
 ```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Or on macOS with Homebrew: `brew install uv`.
+
+**Windows (PowerShell)**
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+Or with winget: `winget install --id=astral-sh.uv -e`.
+
+### 2. Clone and run
+
+Works the same on Linux, macOS, and Windows:
+
+```bash
+git clone https://github.com/nazdridoy/slitherin.git
+cd slitherin
 uv run slitherin
 ```
 
-Or use `./run.sh` or `uv run python main.py`.
+Alternatives:
 
-High scores are stored in `highscores.json` in the repo root (or `~/.local/share/slitherin/highscores.json` when installed outside the repo).
+- **All platforms:** `uv run python main.py`
+- **Linux / macOS:** `./run.sh` (if needed, run `chmod +x run.sh` first)
+
+High scores are stored in `highscores.json` in the repo root (or `~/.local/share/slitherin/highscores.json` — `%USERPROFILE%\.local\share\slitherin\highscores.json` on Windows — when installed outside the repo).
 
 ## Tests
 
