@@ -2,6 +2,8 @@
 
 A 2D Snake game built with Python, [pygame-ce](https://pyga.me/), and NumPy. All graphics and sound effects are generated procedurally in code (no external image or audio assets).
 
+![Slitherin title screen](Media/Title.webp)
+
 ## Features
 
 - Smooth 60 FPS interpolated movement on a fixed grid (fair collisions, fluid visuals).
@@ -25,7 +27,7 @@ A 2D Snake game built with Python, [pygame-ce](https://pyga.me/), and NumPy. All
 ## Pickups
 
 Timed pickups spawn alongside regular food:
-
+V
 - **Golden Star** — `40 × combo` points, grows by 2.
 - **Chrono** — slows movement by 38% for 6.5 s.
 - **Shield** — absorbs one fatal hit.
