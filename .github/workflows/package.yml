@@ -1,0 +1,230 @@
+name: Build Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: "Build Windows (.exe)"
+        type: boolean
+        default: true
+      linux:
+        description: "Build Linux (.AppImage)"
+        type: boolean
+        default: true
+      macos:
+        description: "Build macOS (.dmg)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Run unit tests
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: uv run python -m unittest discover -s tests -v
+
+  build-windows:
+    name: Build Windows (.exe)
+    needs: test
+    if: inputs.windows
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          VERSION=$(uv run python -c "import slitherin; print(slitherin.__version__)")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install PyInstaller
+        run: uv pip install pyinstaller
+
+      - name: Generate app icon
+        run: uv run python packaging/make_icon.py build/icon
+
+      - name: Build Windows executable
+        run: >
+          uv run pyinstaller
+          --noconfirm
+          --clean
+          --onefile
+          --windowed
+          --name Slitherin
+          --icon build/icon/slitherin.ico
+          --paths src
+          --exclude-module tkinter
+          main.py
+
+      - name: Package versioned artifact
+        shell: bash
+        run: |
+          mkdir -p release
+          cp dist/Slitherin.exe "release/Slitherin-${{ steps.ver.outputs.version }}-windows-x64.exe"
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: slitherin-windows-x64
+          path: release/*.exe
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux (.AppImage)
+    needs: test
+    if: inputs.linux
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Resolve version
+        id: ver
+        run: |
+          VERSION=$(uv run python -c "import slitherin; print(slitherin.__version__)")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install PyInstaller
+        run: uv pip install pyinstaller
+
+      - name: Generate app icon
+        run: uv run python packaging/make_icon.py build/icon
+
+      - name: Build Linux bundle
+        run: >
+          uv run pyinstaller
+          --noconfirm
+          --clean
+          --onedir
+          --windowed
+          --name Slitherin
+          --icon build/icon/slitherin.png
+          --paths src
+          --exclude-module tkinter
+          main.py
+
+      - name: Assemble AppDir and build AppImage
+        run: |
+          mkdir -p AppDir/usr/bin release
+          cp -r dist/Slitherin/* AppDir/usr/bin/
+          cp build/icon/slitherin.png AppDir/slitherin.png
+          ln -s slitherin.png AppDir/.DirIcon
+
+          cat > AppDir/AppRun <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/Slitherin" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+
+          cat > AppDir/slitherin.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Slitherin
+          Comment=Modern 2D arcade Snake with procedural graphics and audio
+          Exec=Slitherin
+          Icon=slitherin
+          Terminal=false
+          Categories=Game;ArcadeGame;
+          EOF
+
+          curl -fsSL -o appimagetool-x86_64.AppImage \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool-x86_64.AppImage
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool-x86_64.AppImage \
+            AppDir "release/Slitherin-${{ steps.ver.outputs.version }}-linux-x86_64.AppImage"
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: slitherin-linux-x86_64
+          path: release/*.AppImage
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS (.dmg)
+    needs: test
+    if: inputs.macos
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Resolve version
+        id: ver
+        run: |
+          VERSION=$(uv run python -c "import slitherin; print(slitherin.__version__)")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install PyInstaller
+        run: uv pip install pyinstaller
+
+      - name: Generate app icon
+        run: uv run python packaging/make_icon.py build/icon
+
+      - name: Build macOS app bundle
+        run: >
+          uv run pyinstaller
+          --noconfirm
+          --clean
+          --onedir
+          --windowed
+          --name Slitherin
+          --osx-bundle-identifier com.nazdridoy.slitherin
+          --icon build/icon/slitherin.icns
+          --paths src
+          --exclude-module tkinter
+          main.py
+
+      - name: Create macOS DMG
+        run: |
+          mkdir -p dmg_staging release
+          cp -R dist/Slitherin.app dmg_staging/
+          ln -s /Applications dmg_staging/Applications
+          hdiutil create -volname "Slitherin" \
+            -srcfolder dmg_staging \
+            -ov -format UDZO \
+            "release/Slitherin-${{ steps.ver.outputs.version }}-macos-arm64.dmg"
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: slitherin-macos-arm64
+          path: release/*.dmg
+          if-no-files-found: error

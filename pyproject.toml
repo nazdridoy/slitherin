@@ -1,6 +1,6 @@
 [project]
 name = "slitherin"
-version = "0.2.0"
+version = "0.2.1"
 description = "Slitherin: modern 2D arcade Snake with smooth procedural graphics and audio"
 readme = "README.md"
 authors = [

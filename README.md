@@ -61,6 +61,16 @@ Menu and HUD controls also work with the mouse.
 
 ## Run
 
+### Prebuilt downloads
+
+Prebuilt binaries are available on [Releases](https://github.com/nazdridoy/slitherin/releases):
+
+- **Windows (x64):** `Slitherin-<version>-windows-x64.exe` (click **More info > Run anyway** if SmartScreen prompts for an unsigned binary).
+- **Linux (x86_64):** `Slitherin-<version>-linux-x86_64.AppImage` (run `chmod +x` before launching).
+- **macOS (Apple Silicon):** `Slitherin-<version>-macos-arm64.dmg` (if Gatekeeper warns about an unidentified developer, right-click the app and choose **Open**, or run `xattr -cr /Applications/Slitherin.app`).
+
+### Run from source
+
 Requires [uv](https://docs.astral.sh/uv/) (`uv` installs Python 3.13+ automatically if needed). Uses `pygame-ce` (not legacy `pygame`) for modern Python wheel support.
 
 ### 1. Install `uv`
@@ -96,7 +106,11 @@ Alternatives:
 - **All platforms:** `uv run python main.py`
 - **Linux / macOS:** `./run.sh` (if needed, run `chmod +x run.sh` first)
 
-High scores are stored in `highscores.json` in the repo root (or `~/.local/share/slitherin/highscores.json` on Linux/macOS, `%USERPROFILE%\.local\share\slitherin\highscores.json` on Windows, when installed outside the repo).
+High scores are stored in `highscores.json` in the repo root when run from source. In prebuilt binaries (or when installed outside the repo), they are saved in:
+
+- **Linux:** `~/.local/share/slitherin/highscores.json` (or `$XDG_DATA_HOME/slitherin/highscores.json`)
+- **macOS:** `~/Library/Application Support/slitherin/highscores.json`
+- **Windows:** `%APPDATA%\slitherin\highscores.json`
 
 ## Tests
 

@@ -1,6 +1,6 @@
 # Slitherin: Game Mechanics
 
-Reference guide for gameplay rules, scoring, items, spawn pacing, and presets in **Slitherin v0.2.0**.
+Reference guide for gameplay rules, scoring, items, spawn pacing, and presets in **Slitherin v0.2.1**.
 
 ## Grid & Movement
 

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+import os
 from pathlib import Path
+import sys
 
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.2.1"
 WINDOW_TITLE = "Slitherin - Modern 2D Snake"
 DEFAULT_WIDTH = 1200
 DEFAULT_HEIGHT = 820
@@ -54,14 +56,26 @@ SHRINK_LIFETIME_SEC = 11.0
 MIN_SNAKE_LENGTH = 3
 
 # Persistence
+def _user_data_dir() -> Path:
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA")
+        return (Path(base) / "slitherin") if base else (Path.home() / ".local" / "share" / "slitherin")
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "slitherin"
+    xdg = os.environ.get("XDG_DATA_HOME")
+    return (Path(xdg) / "slitherin") if xdg else (Path.home() / ".local" / "share" / "slitherin")
+
+
 def _default_highscore_file() -> Path:
+    if getattr(sys, "frozen", False):
+        return _user_data_dir() / "highscores.json"
     local = Path.cwd() / "highscores.json"
     if local.exists():
         return local
     repo_root = Path(__file__).resolve().parent.parent.parent
     if (repo_root / "highscores.json").exists() or (repo_root / "pyproject.toml").exists():
         return repo_root / "highscores.json"
-    return Path.home() / ".local" / "share" / "slitherin" / "highscores.json"
+    return _user_data_dir() / "highscores.json"
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
