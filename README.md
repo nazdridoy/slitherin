@@ -2,7 +2,7 @@
 
 A 2D Snake game built with Python, [pygame-ce](https://pyga.me/), and NumPy. All graphics and sound effects are generated procedurally in code (no external image or audio assets).
 
-![Slitherin title screen](Media/Title-v0.2.0.webp)
+![Slitherin title screen](Media/Title-v0.2.0-2.webp)
 
 ## Features
 
