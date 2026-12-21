@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 import pygame
 
-SAMPLE_RATE = 44100
+from .music import SAMPLE_RATE, build_theme_track
+
+MUSIC_VOLUME = 0.30
 
 # Pentatonic frequencies (warm, musical, never harsh on combos!)
 PENTATONIC_HZ = (
@@ -23,18 +27,34 @@ PENTATONIC_HZ = (
 class SoundEngine:
     """Synthesizes warm, tactile arcade SFX in memory."""
 
-    def __init__(self, enabled: bool = True) -> None:
+    def __init__(self, enabled: bool = True, initial_theme: str | None = None) -> None:
         self.enabled = enabled
         self.available = False
         self._sounds: dict[str, pygame.mixer.Sound] = {}
         self._combo_sounds: list[pygame.mixer.Sound] = []
 
+        # Background music crossfade state (two dedicated reserved channels)
+        self._music_waves: dict[str, np.ndarray] = {}
+        self._music_waves_lock = threading.Lock()
+        self._music_sounds: dict[str, pygame.mixer.Sound] = {}
+        self._music_channels: list[pygame.mixer.Channel] = []
+        self._slot_theme: list[str | None] = [None, None]
+        self._slot_gain: list[float] = [0.0, 0.0]
+        self._active_slot = 0
+        self._active_theme: str | None = None
+        self._duck = 1.0
+        self._target_duck = 1.0
+
         try:
             if not pygame.mixer.get_init():
-                pygame.mixer.init(frequency=SAMPLE_RATE, size=-16, channels=2, buffer=512)
-            pygame.mixer.set_num_channels(12)
+                pygame.mixer.init(frequency=SAMPLE_RATE, size=-16, channels=2, buffer=1024)
+            pygame.mixer.set_num_channels(14)
+            pygame.mixer.set_reserved(2)
+            self._music_channels = [pygame.mixer.Channel(0), pygame.mixer.Channel(1)]
             self.available = True
             self._build_all()
+            if initial_theme is not None:
+                self.set_theme(initial_theme)
         except pygame.error:
             self.available = False
 
@@ -43,6 +63,105 @@ class SoundEngine:
         pcm = (clipped * 32767.0).astype(np.int16)
         stereo = np.column_stack((pcm, pcm))
         return pygame.mixer.Sound(buffer=np.ascontiguousarray(stereo))
+
+    def _stereo_to_sound(self, stereo_wave: np.ndarray) -> pygame.mixer.Sound:
+        clipped = np.clip(stereo_wave, -0.98, 0.98)
+        pcm = (clipped * 32767.0).astype(np.int16)
+        return pygame.mixer.Sound(buffer=np.ascontiguousarray(pcm))
+
+    def preload_themes(self, theme_ids: tuple[str, ...]) -> None:
+        """Synthesize remaining theme waveforms in a daemon thread (zero SDL calls)."""
+        if not self.available:
+            return
+        with self._music_waves_lock:
+            missing = [
+                tid for tid in theme_ids
+                if tid not in self._music_sounds and tid not in self._music_waves
+            ]
+        if not missing:
+            return
+
+        def _worker() -> None:
+            for tid in missing:
+                wave = build_theme_track(tid, sample_rate=SAMPLE_RATE)
+                with self._music_waves_lock:
+                    if tid not in self._music_waves and tid not in self._music_sounds:
+                        self._music_waves[tid] = wave
+
+        threading.Thread(target=_worker, name="slitherin-music-prewarm", daemon=True).start()
+
+    def _get_music_sound(self, theme_id: str) -> pygame.mixer.Sound:
+        snd = self._music_sounds.get(theme_id)
+        if snd is None:
+            with self._music_waves_lock:
+                wave = self._music_waves.pop(theme_id, None)
+            if wave is None:
+                wave = build_theme_track(theme_id, sample_rate=SAMPLE_RATE)
+            snd = self._stereo_to_sound(wave)
+            with self._music_waves_lock:
+                self._music_sounds[theme_id] = snd
+                self._music_waves.pop(theme_id, None)
+        return snd
+
+    def set_theme(self, theme_id: str) -> None:
+        """Crossfade seamlessly to the cozy synth loop matching theme_id."""
+        if theme_id == self._active_theme:
+            return
+        self._active_theme = theme_id
+        if not self.available or len(self._music_channels) < 2:
+            return
+        try:
+            other_slot = 1 - self._active_slot
+            # Reuse the other slot if it is still fading out the requested theme
+            if self._slot_theme[other_slot] == theme_id and self._music_channels[other_slot].get_busy():
+                self._active_slot = other_slot
+                return
+
+            snd = self._get_music_sound(theme_id)
+            target_slot = other_slot
+            ch = self._music_channels[target_slot]
+            ch.stop()
+            ch.set_volume(0.0)
+            ch.play(snd, loops=-1)
+            self._slot_theme[target_slot] = theme_id
+            self._slot_gain[target_slot] = 0.0
+            self._active_slot = target_slot
+        except pygame.error:
+            pass
+
+    def set_duck(self, factor: float) -> None:
+        """Smoothly adjust relative music level (e.g. duck on pause/game over)."""
+        self._target_duck = max(0.0, min(1.0, factor))
+
+    def update(self, dt: float) -> None:
+        """Advance smooth music crossfades, mute ramps, and state ducking."""
+        if not self.available or len(self._music_channels) < 2:
+            return
+        # Smooth ducking ramp
+        duck_step = min(1.0, dt * 3.0)
+        self._duck += (self._target_duck - self._duck) * duck_step
+
+        fade_speed = 1.15 if self.enabled else 3.2
+        try:
+            for i in range(2):
+                ch = self._music_channels[i]
+                want = 1.0 if (i == self._active_slot and self.enabled) else 0.0
+                if self._slot_gain[i] < want:
+                    self._slot_gain[i] = min(want, self._slot_gain[i] + dt * fade_speed)
+                elif self._slot_gain[i] > want:
+                    self._slot_gain[i] = max(want, self._slot_gain[i] - dt * fade_speed)
+
+                if self._slot_gain[i] <= 0.001 and want == 0.0 and i != self._active_slot:
+                    if ch.get_busy():
+                        ch.stop()
+                elif i == self._active_slot and self.enabled and not ch.get_busy() and self._active_theme:
+                    snd = self._get_music_sound(self._active_theme)
+                    ch.play(snd, loops=-1)
+                    self._slot_theme[i] = self._active_theme
+
+                ch.set_volume(MUSIC_VOLUME * self._slot_gain[i] * self._duck)
+        except pygame.error:
+            pass
 
     def _env_ad(self, n: int, attack_frac: float = 0.04, decay_pow: float = 2.0) -> np.ndarray:
         a = max(1, int(n * attack_frac))
@@ -138,6 +257,28 @@ class SoundEngine:
         env = self._env_ad(n, 0.05, 2.4)
         return self._to_sound(np.sin(phase) * env * 0.32, volume=0.65)
 
+    def _make_cursed(self) -> pygame.mixer.Sound:
+        dur = 0.30
+        n = int(SAMPLE_RATE * dur)
+        t = np.linspace(0, dur, n, endpoint=False, dtype=np.float32)
+        f = np.geomspace(270.0, 96.0, n).astype(np.float32) * (1.0 + 0.04 * np.sin(2.0 * np.pi * 22.0 * t))
+        phase = 2.0 * np.pi * np.cumsum(f) / SAMPLE_RATE
+        # Slightly hollow uneasy fifth/tritone undertone
+        w = 0.58 * np.sin(phase) + 0.28 * np.sin(phase * 1.414) + 0.18 * np.tanh(1.8 * np.sin(phase * 0.5))
+        env = self._env_ad(n, 0.04, 1.8)
+        return self._to_sound(w * env * 0.42, volume=0.72)
+
+    def _make_shrink(self) -> pygame.mixer.Sound:
+        notes = (880.0, 659.25, 523.25)
+        parts: list[np.ndarray] = []
+        for idx, f in enumerate(notes):
+            dur = 0.065 if idx < 2 else 0.20
+            n = int(SAMPLE_RATE * dur)
+            t = np.linspace(0, dur, n, endpoint=False, dtype=np.float32)
+            w = 0.75 * np.sin(2.0 * np.pi * f * t) + 0.25 * np.sin(2.0 * np.pi * f * 2.0 * t)
+            parts.append(w * self._env_ad(n, 0.05, 1.9))
+        return self._to_sound(np.concatenate(parts) * 0.38, volume=0.72)
+
     def _make_die(self) -> pygame.mixer.Sound:
         dur = 0.42
         n = int(SAMPLE_RATE * dur)
@@ -178,6 +319,8 @@ class SoundEngine:
             "near_miss": self._make_near_miss(),
             "shield_break": self._make_shield_break(),
             "wall_spawn": self._make_wall_spawn(),
+            "cursed": self._make_cursed(),
+            "shrink": self._make_shrink(),
             "die": self._make_die(),
             "new_best": self._make_new_best(),
             "click": self._make_click(),

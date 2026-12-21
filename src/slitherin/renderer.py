@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import pygame
 
 from .config import (
+    APP_VERSION,
     ARENA_MARGIN_BOTTOM,
     ARENA_MARGIN_X,
     AppState,
@@ -531,10 +532,12 @@ class GameRenderer:
         ts = layout.tile_size
         for idx, f in enumerate(sim.foods):
             cx, cy = layout.local_center(f.pos)
-            # Gentle spawn pop + rhythmic breathing bob
+            # Gentle spawn pop + rhythmic breathing bob (cursed items tremble uneasily)
+            is_cursed = f.kind == FoodKind.CURSED
             spawn_sc = min(1.0, (f.age / 0.22)) ** 0.55 if f.age < 0.22 else 1.0
             bob = math.sin(time_sec * 3.8 + idx * 1.4) * (ts * 0.045)
-            pulse = 1.0 + 0.055 * math.sin(time_sec * 5.2 + idx * 0.9)
+            wobble_x = math.sin(time_sec * 17.0 + idx * 2.1) * (ts * 0.032) if is_cursed else 0.0
+            pulse = 1.0 + 0.055 * math.sin(time_sec * (7.2 if is_cursed else 5.2) + idx * 0.9)
 
             # Blink softly when expiring soon
             alpha = 255
@@ -542,29 +545,39 @@ class GameRenderer:
                 alpha = int(145 + 110 * (0.5 + 0.5 * math.sin(time_sec * 18.0)))
 
             # Radial glow halo
-            glow = self.sprites.glows.get(f.kind)
+            glow = (
+                self.sprites.regular_glows.get(f.variant)
+                if f.kind == FoodKind.APPLE
+                else self.sprites.glows.get(f.kind)
+            )
             if glow is not None:
                 gsz = int(glow.get_width() * (0.94 + 0.14 * math.sin(time_sec * 4.5 + idx)))
                 g_surf = pygame.transform.smoothscale(glow, (gsz, gsz)) if abs(gsz - glow.get_width()) > 4 else glow
                 if alpha < 255:
                     g_surf = g_surf.copy()
                     g_surf.set_alpha(int(alpha * 0.7))
-                surf.blit(g_surf, (int(cx - g_surf.get_width() // 2), int(cy + bob * 0.5 - g_surf.get_height() // 2)))
+                surf.blit(
+                    g_surf,
+                    (int(cx + wobble_x * 0.4 - g_surf.get_width() // 2), int(cy + bob * 0.5 - g_surf.get_height() // 2)),
+                )
 
-            # Countdown ring for timed special pickups
+            # Countdown ring for timed pickups (specials, rare shrink, cursed, tier3)
             if f.lifetime is not None:
                 ratio = f.time_ratio
                 rr = int(ts * 0.54)
                 ring_rect = pygame.Rect(int(cx - rr), int(cy - rr), rr * 2, rr * 2)
-                ring_col = (
-                    theme.golden_main
-                    if f.kind == FoodKind.GOLDEN
-                    else (
-                        theme.chrono_color
-                        if f.kind == FoodKind.CHRONO
-                        else (theme.shield_color if f.kind == FoodKind.SHIELD else theme.ghost_tint)
-                    )
-                )
+                if f.kind == FoodKind.GOLDEN or f.kind == FoodKind.APPLE:
+                    ring_col = theme.golden_main
+                elif f.kind == FoodKind.CHRONO:
+                    ring_col = theme.chrono_color
+                elif f.kind == FoodKind.SHIELD:
+                    ring_col = theme.shield_color
+                elif f.kind == FoodKind.SHRINK:
+                    ring_col = (82, 242, 198)
+                elif f.kind == FoodKind.CURSED:
+                    ring_col = (232, 54, 148)
+                else:
+                    ring_col = theme.ghost_tint
                 pygame.draw.arc(
                     surf,
                     ring_col,
@@ -574,9 +587,18 @@ class GameRenderer:
                     max(2, ts // 15),
                 )
 
-            spr = self.sprites.foods.get(f.kind)
+            if f.kind == FoodKind.APPLE:
+                spr = self.sprites.regular_foods.get(f.variant)
+            elif f.kind == FoodKind.CURSED:
+                spr = self.sprites.cursed_foods.get(f.variant)
+            else:
+                spr = self.sprites.foods.get(f.kind)
             if spr is not None:
-                sc = spawn_sc * pulse
+                if f.kind in (FoodKind.APPLE, FoodKind.CURSED):
+                    tier_scale = 0.90 if f.variant == "tier1" else (1.00 if f.variant == "tier2" else 1.10)
+                else:
+                    tier_scale = 1.06
+                sc = spawn_sc * pulse * tier_scale
                 if abs(sc - 1.0) > 0.025:
                     sz = max(4, int(spr.get_width() * sc))
                     draw_spr = pygame.transform.smoothscale(spr, (sz, sz))
@@ -587,7 +609,7 @@ class GameRenderer:
                     draw_spr.set_alpha(alpha)
                 surf.blit(
                     draw_spr,
-                    (int(cx - draw_spr.get_width() // 2), int(cy + bob - draw_spr.get_height() // 2)),
+                    (int(cx + wobble_x - draw_spr.get_width() // 2), int(cy + bob - draw_spr.get_height() // 2)),
                 )
 
     def _build_interpolated_chains(
@@ -710,7 +732,7 @@ class GameRenderer:
                             raw_pts.append((cx, cy, float(i), False))
                         raw_pts.append((tx, ty, float(i + 1) - alpha, br))
                     else:
-                        # Tail is crossing a wrap edge or portal — clip cleanly!
+                        # Tail is crossing a wrap edge or portal, clip cleanly!
                         raw_pts.append((cx, cy, float(i), br))
                         dx = nt[0] - pt[0]
                         dy = nt[1] - pt[1]
@@ -1088,7 +1110,7 @@ class GameRenderer:
         nf = sim.nearest_food_pos()
         if nf is not None and sim.alive:
             fx_l, fy_l = layout.local_center(nf)
-            # Note: hx, hy are in local scaled coords inside body_hi — compute vector using world tile pos
+            # Note: hx, hy are in local scaled coords inside body_hi; compute vector using world tile pos
             fx_w, fy_w = fx_l, fy_l
             cur_hx = (sim.head[0] + 0.5) * layout.tile_size
             cur_hy = (sim.head[1] + 0.5) * layout.tile_size
@@ -1328,7 +1350,7 @@ class GameRenderer:
         hl_s = pygame.Surface((col_w, 1), pygame.SRCALPHA)
         hl_s.fill(hairline_col)
 
-        # 2. Tactile arcade mode list (Fredoka One matching the logo — zero SaaS numbering!)
+        # 2. Tactile arcade mode list (Fredoka One matching the logo, no SaaS numbering)
         row_y = logo_y + logo.height + 16
         row_w = min(318, max(258, int(layout.w * 0.34)))
         for idx, info in enumerate(MODES):
@@ -1404,22 +1426,26 @@ class GameRenderer:
             screen.blit(stxt, stxt.get_rect(center=srect.center))
             self.buttons.append(ButtonRect(action=f"speed:{sp_id}", rect=srect))
 
-        # Theme row: crisp 4x supersampled color orbs + active theme name
+        # Theme row: crisp 4x supersampled color orbs on a fixed slot grid + active theme name
         th_y = meta_y + 48
         lbl_th = self.font_menu_meta.render("Theme", True, theme.ui_text_dim)
         screen.blit(lbl_th, (col_x, th_y + 4))
         ox = col_x + 68
+        slot_step = 28
+        row_cy = th_y + 12
         for th in THEMES:
             sel = th.id == theme.id
             ring = (255, 255, 255) if sel else None
-            sw = self._swatch_circle(9, th.ui_accent, ring_color=ring, outline_color=theme.snake_outline)
-            trect = pygame.Rect(ox, th_y, sw.get_width(), sw.get_height())
+            sw = self._swatch_circle(8, th.ui_accent, ring_color=ring, outline_color=theme.snake_outline)
+            cx = ox + 10
+            trect = sw.get_rect(center=(cx, row_cy))
             hov = trect.collidepoint(mouse_pos)
             if hov and not sel:
-                sw = self._swatch_circle(9, th.ui_accent, ring_color=(*theme.ui_text_dim,), outline_color=theme.snake_outline)
-            screen.blit(sw, (ox, th_y))
+                sw = self._swatch_circle(8, th.ui_accent, ring_color=(*theme.ui_text_dim,), outline_color=theme.snake_outline)
+                trect = sw.get_rect(center=(cx, row_cy))
+            screen.blit(sw, trect.topleft)
             self.buttons.append(ButtonRect(action=f"set_theme:{th.id}", rect=trect))
-            ox += sw.get_width() + 10
+            ox += slot_step
         th_name = self.font_menu_meta.render(theme.name, True, theme.ui_text)
         screen.blit(th_name, (ox + 6, th_y + 4))
 
@@ -1464,6 +1490,9 @@ class GameRenderer:
             kx += ks.get_width() + 6
             screen.blit(ac, (kx, ky - ac.get_height() // 2))
             kx += ac.get_width() + 22
+
+        ver_s = self.font_small.render(f"v{APP_VERSION}", True, _lerp_color(theme.bg_outer, theme.ui_text_dim, 0.56))
+        screen.blit(ver_s, (layout.x + layout.w - ver_s.get_width() - 4, ky - ver_s.get_height() // 2))
 
     def _draw_pause_overlay(
         self,

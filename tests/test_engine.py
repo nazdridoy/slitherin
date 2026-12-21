@@ -99,6 +99,85 @@ class TestSnakeSimulation(unittest.TestCase):
             sim._step()
             self.assertTrue(sim.alive)
 
+    def test_multiple_varied_regular_edibles_and_tiers(self) -> None:
+        sim = SnakeSimulation(mode=GameMode.CLASSIC, seed=11)
+        regular = [f for f in sim.foods if f.kind == FoodKind.APPLE]
+        self.assertEqual(len(regular), 2)
+        self.assertTrue(any(f.variant == "tier1" for f in regular))
+
+        # Refill timer gradually tops up to target_regular_foods (3) instead of flooding instantly
+        sim.regular_refill_timer = 0.01
+        sim._update_timers(0.05)
+        self.assertEqual(sum(1 for f in sim.foods if f.kind == FoodKind.APPLE), 3)
+
+        # Eating a tier3 edible awards 35 pts, grows by 2, and does not force an instant 3rd spawn
+        hx, hy = sim.head
+        sim.foods = [
+            FoodItem(pos=(hx + 1, hy), kind=FoodKind.APPLE, variant="tier3", points=35, growth=2),
+            FoodItem(pos=(2, 2), kind=FoodKind.APPLE, variant="tier1", points=10, growth=1),
+        ]
+        sim.regular_refill_timer = 5.0
+        initial_len = len(sim.body)
+        sim._step()
+        self.assertEqual(sim.score, 35)
+        self.assertEqual(sim.growth_pending, 1)
+        sim._step()
+        self.assertEqual(len(sim.body), initial_len + 2)
+        self.assertEqual(sum(1 for f in sim.foods if f.kind == FoodKind.APPLE), 1)
+
+    def test_cursed_edible_and_rare_shrink_tonic(self) -> None:
+        sim = SnakeSimulation(mode=GameMode.CLASSIC, seed=19)
+        sim.body.clear()
+        sim.body.extend([(8, 6), (7, 6), (6, 6), (5, 6), (4, 6), (3, 6), (2, 6), (1, 6)])
+        sim.direction = DIR_RIGHT
+        sim.score = 100
+        sim.combo = 3
+        sim.combo_timer = 3.0
+
+        # Cursed item deducts points, breaks combo, shrinks length by 2
+        sim.foods = [
+            FoodItem(pos=(9, 6), kind=FoodKind.CURSED, variant="tier2", points=25, growth=-2, lifetime=10.0),
+            FoodItem(pos=(2, 2), kind=FoodKind.APPLE, variant="tier1", points=10, growth=1),
+        ]
+        sim._step()
+        self.assertEqual(sim.score, 75)
+        self.assertEqual(sim.combo, 1)
+        self.assertEqual(len(sim.body), 6)
+
+        # Shield purifies cursed edible without point/combo/length loss
+        sim.has_shield = True
+        sim.combo = 2
+        sim.combo_timer = 3.0
+        sim.foods.append(FoodItem(pos=(10, 6), kind=FoodKind.CURSED, variant="tier3", points=35, growth=-3, lifetime=10.0))
+        sim._step()
+        self.assertFalse(sim.has_shield)
+        self.assertEqual(sim.score, 75)
+        self.assertEqual(sim.combo, 2)
+        self.assertEqual(len(sim.body), 6)
+
+        # Rare shrink tonic trims length by 3 with NO point deduction and boosts combo
+        sim.foods.append(FoodItem(pos=(11, 6), kind=FoodKind.SHRINK, points=15, growth=-3, lifetime=10.0))
+        sim._step()
+        self.assertEqual(sim.score, 75 + 15 * 3)
+        self.assertEqual(sim.combo, 3)
+        self.assertEqual(len(sim.body), 3)
+
+        # Score never drops below zero and length never drops below MIN_SNAKE_LENGTH (3)
+        sim.score = 5
+        sim.foods.append(FoodItem(pos=(12, 6), kind=FoodKind.CURSED, variant="tier3", points=35, growth=-3, lifetime=10.0))
+        sim._step()
+        self.assertEqual(sim.score, 0)
+        self.assertEqual(len(sim.body), 3)
+
+    def test_nearest_food_ignores_cursed(self) -> None:
+        sim = SnakeSimulation(mode=GameMode.CLASSIC, seed=21)
+        hx, hy = sim.head
+        sim.foods = [
+            FoodItem(pos=(hx + 1, hy), kind=FoodKind.CURSED, variant="tier1", points=15, growth=-2, lifetime=10.0),
+            FoodItem(pos=(2, 2), kind=FoodKind.APPLE, variant="tier1", points=10, growth=1),
+        ]
+        self.assertEqual(sim.nearest_food_pos(), (2, 2))
+
     def test_classic_wall_death_and_score(self) -> None:
         sim = SnakeSimulation(cols=8, rows=8, mode=GameMode.CLASSIC, is_demo=True)
         # Turn off demo so _die actually sets alive=False

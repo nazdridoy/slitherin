@@ -15,6 +15,8 @@ from .config import (
     CHRONO_SPEED_MULT,
     COMBO_WINDOW_SEC,
     COYOTE_GRACE_SEC,
+    CURSED_FOOD_TIERS,
+    CURSED_LIFETIME_SEC,
     DIR_DOWN,
     DIR_LEFT,
     DIR_RIGHT,
@@ -31,8 +33,12 @@ from .config import (
     MAX_COMBO,
     MAX_INPUT_QUEUE,
     MAX_SPEED_BONUS,
+    MIN_SNAKE_LENGTH,
+    REGULAR_FOOD_TIERS,
+    SHRINK_LIFETIME_SEC,
     SPECIAL_LIFETIME_SEC,
     SPEED_RAMP_PER_APPLE,
+    TIER3_LIFETIME_SEC,
     is_opposite,
 )
 
@@ -43,6 +49,9 @@ class FoodItem:
     kind: FoodKind
     age: float = 0.0
     lifetime: float | None = None  # None = permanent until eaten
+    variant: str = "tier1"  # "tier1" (+10), "tier2" (+20), "tier3" (+35)
+    points: int = 10
+    growth: int = 1
 
     @property
     def time_ratio(self) -> float:
@@ -74,6 +83,7 @@ class SimEvent:
     food_kind: FoodKind | None = None
     extra: str = ""
     target: GridPos | None = None
+    variant: str = "tier1"
 
 
 @dataclass
@@ -172,7 +182,9 @@ class SnakeSimulation:
         self.death_time = 0.0
         self.portal_cooldown = 0
         self.shield_flash_timer = 0.0
-        self.special_spawn_timer = 6.5
+        self.special_spawn_timer = 7.5
+        self.cursed_spawn_timer = 11.5
+        self.regular_refill_timer = 2.0
 
         self.swallow_waves: list[SwallowWave] = []
         self.events: list[SimEvent] = []
@@ -232,7 +244,9 @@ class SnakeSimulation:
         self.death_time = 0.0
         self.portal_cooldown = 0
         self.shield_flash_timer = 0.0
-        self.special_spawn_timer = 6.0 if not self.is_demo else 9.0
+        self.special_spawn_timer = self.rng.uniform(7.5, 13.0) if not self.is_demo else 9.0
+        self.cursed_spawn_timer = self.rng.uniform(10.0, 16.5) if not self.is_demo else 14.0
+        self.regular_refill_timer = self._next_regular_refill_delay()
 
         self.swallow_waves.clear()
         self.events.clear()
@@ -242,10 +256,11 @@ class SnakeSimulation:
             self._spawn_portal_pair(color_idx=0)
             self._spawn_portal_pair(color_idx=1)
 
-        # Spawn initial regular apple
-        self._spawn_food(FoodKind.APPLE)
+        # Start with 1 guaranteed tier1 + 1 randomized regular edible for organic pacing
+        self._spawn_regular_food("tier1", force_permanent=True)
+        self._spawn_regular_food()
         if self.mode == GameMode.ZEN:
-            self._spawn_food(FoodKind.APPLE)
+            self._spawn_regular_food()
 
     @property
     def head(self) -> GridPos:
@@ -258,6 +273,14 @@ class SnakeSimulation:
     @property
     def wraps(self) -> bool:
         return self.mode in (GameMode.WRAP, GameMode.ZEN)
+
+    @property
+    def target_regular_foods(self) -> int:
+        if self.cols * self.rows < 120:
+            return 2
+        if self.mode == GameMode.ZEN:
+            return 4
+        return 3
 
     @property
     def ticks_per_sec(self) -> float:
@@ -382,18 +405,35 @@ class SnakeSimulation:
             kept.append(f)
         self.foods = kept
 
-        # Ensure at least one regular apple always exists
-        if not any(f.kind == FoodKind.APPLE for f in self.foods):
-            self._spawn_food(FoodKind.APPLE)
+        # Never strand the player with zero regular edibles
+        regular_count = sum(1 for f in self.foods if f.kind == FoodKind.APPLE)
+        if regular_count == 0:
+            if self._spawn_regular_food("tier1", force_permanent=True):
+                regular_count = 1
+            self.regular_refill_timer = self._next_regular_refill_delay()
+        elif regular_count < self.target_regular_foods:
+            self.regular_refill_timer -= dt
+            if self.regular_refill_timer <= 0:
+                self._spawn_regular_food()
+                self.regular_refill_timer = self._next_regular_refill_delay()
 
-        # Periodically spawn a fun special pickup
+        # Periodically spawn a rare helpful pickup (golden, chrono, shield, ghost, shrink)
         if self.alive and not self.is_demo:
             self.special_spawn_timer -= dt
             if self.special_spawn_timer <= 0:
-                has_special = any(f.kind != FoodKind.APPLE for f in self.foods)
+                has_special = any(f.kind not in (FoodKind.APPLE, FoodKind.CURSED) for f in self.foods)
                 if not has_special:
                     self._spawn_special_food()
-                self.special_spawn_timer = self.rng.uniform(7.5, 12.0)
+                self.special_spawn_timer = self.rng.uniform(8.5, 14.5)
+
+            # Occasionally spawn a shadow/cursed risk-reward edible (not in Zen, only once snake >= 5)
+            if self.mode != GameMode.ZEN and len(self.body) >= 5:
+                self.cursed_spawn_timer -= dt
+                if self.cursed_spawn_timer <= 0:
+                    has_cursed = any(f.kind == FoodKind.CURSED for f in self.foods)
+                    if not has_cursed:
+                        self._spawn_cursed_food()
+                    self.cursed_spawn_timer = self.rng.uniform(11.0, 18.0)
 
         # Advance swallow waves smoothly along the spine
         advance = dt * self.ticks_per_sec
@@ -438,7 +478,7 @@ class SnakeSimulation:
                 self.tick_accum = self.tick_interval
                 if self.coyote_timer < COYOTE_GRACE_SEC:
                     break
-                # Grace expired — die now!
+                # Grace expired, die now!
                 self.coyote_active = False
 
             self.tick_accum -= self.tick_interval
@@ -533,6 +573,8 @@ class SnakeSimulation:
         if self.growth_pending > 0:
             self.growth_pending -= 1
             self.grew_last_tick = True
+        elif len(self.body) <= MIN_SNAKE_LENGTH:
+            self.grew_last_tick = False
         else:
             self.grew_last_tick = False
             removed = self.body.pop()
@@ -581,9 +623,80 @@ class SnakeSimulation:
         if adj_count >= 1 and self.rng.random() < 0.35:
             self.events.append(SimEvent("near_miss", pos=self.body[0]))
 
+    def _shrink_snake(self, count: int) -> int:
+        """Trim pending growth first, then tail segments down to MIN_SNAKE_LENGTH."""
+        removed = 0
+        while removed < count and self.growth_pending > 0:
+            self.growth_pending -= 1
+            removed += 1
+        while removed < count and len(self.body) > MIN_SNAKE_LENGTH:
+            self.body.pop()
+            removed += 1
+        return removed
+
+    def _next_regular_refill_delay(self) -> float:
+        if self.mode == GameMode.ZEN:
+            return self.rng.uniform(0.9, 2.6)
+        return self.rng.uniform(1.4, 3.9)
+
     def _handle_eat(self, food: FoodItem) -> None:
         self.last_eat_age = 0.0
-        self.swallow_waves.append(SwallowWave(dist=0.0, strength=1.25 if food.kind == FoodKind.GOLDEN else 1.0))
+
+        # Shadow/cursed edibles deduct points, break combo, and shrink the snake
+        if food.kind == FoodKind.CURSED:
+            if self.has_shield:
+                self.has_shield = False
+                self.shield_flash_timer = 0.65
+                self.events.append(SimEvent("shield_break", pos=food.pos, extra="PURIFIED"))
+                return
+            actual_loss = min(self.score, food.points)
+            self.score = max(0, self.score - food.points)
+            self.combo = 1
+            self.combo_timer = 0.0
+            removed = self._shrink_snake(abs(food.growth))
+            self.events.append(
+                SimEvent(
+                    "cursed_eat",
+                    pos=food.pos,
+                    value=-actual_loss,
+                    combo=1,
+                    food_kind=food.kind,
+                    variant=food.variant,
+                    extra=f"-{removed}" if removed > 0 else "",
+                )
+            )
+            return
+
+        # Rare purifying shrink tonic: trims length with NO point penalty (+bonus!)
+        if food.kind == FoodKind.SHRINK:
+            if self.combo_timer > 0:
+                self.combo = min(MAX_COMBO, self.combo + 1)
+            else:
+                self.combo = 1
+            self.combo_timer = COMBO_WINDOW_SEC
+            if self.combo > self.max_combo:
+                self.max_combo = self.combo
+            pts = 15 * self.combo
+            self.score += pts
+            removed = self._shrink_snake(abs(food.growth))
+            self.events.append(
+                SimEvent(
+                    "shrink",
+                    pos=food.pos,
+                    value=pts,
+                    combo=self.combo,
+                    food_kind=food.kind,
+                    extra=f"-{removed}" if removed > 0 else "TRIM",
+                )
+            )
+            return
+
+        wave_str = (
+            1.25
+            if food.kind == FoodKind.GOLDEN
+            else (1.18 if food.variant == "tier3" else (1.06 if food.variant == "tier2" else 1.0))
+        )
+        self.swallow_waves.append(SwallowWave(dist=0.0, strength=wave_str))
 
         # Update combo
         if self.combo_timer > 0:
@@ -596,13 +709,25 @@ class SnakeSimulation:
 
         if food.kind == FoodKind.APPLE:
             self.apples_eaten += 1
-            pts = 10 * self.combo
+            pts = food.points * self.combo
             self.score += pts
-            self.growth_pending += 1
+            self.growth_pending += food.growth
             self.events.append(
-                SimEvent("eat", pos=food.pos, value=pts, combo=self.combo, food_kind=food.kind)
+                SimEvent(
+                    "eat",
+                    pos=food.pos,
+                    value=pts,
+                    combo=self.combo,
+                    food_kind=food.kind,
+                    variant=food.variant,
+                )
             )
-            self._spawn_food(FoodKind.APPLE)
+            # Only respawn immediately if the board would otherwise be empty
+            if not any(f.kind == FoodKind.APPLE for f in self.foods):
+                self._spawn_regular_food("tier1", force_permanent=True)
+                self.regular_refill_timer = self._next_regular_refill_delay()
+            elif self.regular_refill_timer > 2.2:
+                self.regular_refill_timer = self.rng.uniform(1.0, 2.2)
             if self.mode == GameMode.WALLS and self.apples_eaten % 2 == 0:
                 self._spawn_wall()
 
@@ -688,20 +813,112 @@ class SnakeSimulation:
             ]
         return self.rng.choice(candidates) if candidates else None
 
-    def _spawn_food(self, kind: FoodKind, lifetime: float | None = None) -> None:
+    def _spawn_food(
+        self,
+        kind: FoodKind,
+        lifetime: float | None = None,
+        variant: str = "tier1",
+        points: int = 10,
+        growth: int = 1,
+    ) -> bool:
         pos = self._random_empty_tile()
-        if pos is not None:
-            self.foods.append(FoodItem(pos=pos, kind=kind, age=0.0, lifetime=lifetime))
+        if pos is None:
+            return False
+        self.foods.append(
+            FoodItem(
+                pos=pos,
+                kind=kind,
+                age=0.0,
+                lifetime=lifetime,
+                variant=variant,
+                points=points,
+                growth=growth,
+            )
+        )
+        return True
+
+    def _spawn_regular_food(self, variant: str | None = None, force_permanent: bool = False) -> bool:
+        """Spawn a regular edible with balanced randomized tier weights."""
+        tier_map = {v: (p, g) for v, p, g, _ in REGULAR_FOOD_TIERS}
+        if variant is not None and variant in tier_map:
+            chosen = variant
+        else:
+            has_tier3 = any(f.kind == FoodKind.APPLE and f.variant == "tier3" for f in self.foods)
+            candidates = [
+                (v, w) for v, _, _, w in REGULAR_FOOD_TIERS if not (has_tier3 and v == "tier3")
+            ]
+            total_w = sum(w for _, w in candidates)
+            roll = self.rng.random() * total_w
+            chosen = candidates[0][0]
+            acc = 0.0
+            for v, w in candidates:
+                acc += w
+                if roll <= acc:
+                    chosen = v
+                    break
+        pts, grow = tier_map[chosen]
+        lifetime = None
+        if chosen == "tier3" and not force_permanent:
+            lifetime = self.rng.uniform(TIER3_LIFETIME_SEC - 1.5, TIER3_LIFETIME_SEC + 1.8)
+        return self._spawn_food(FoodKind.APPLE, lifetime=lifetime, variant=chosen, points=pts, growth=grow)
+
+    def _spawn_cursed_food(self) -> bool:
+        """Spawn a shadow/cursed edible at a fair distance from the snake head."""
+        hx, hy = self.body[0]
+        occ = self._occupied_tiles()
+        candidates = [
+            (x, y)
+            for y in range(self.rows)
+            for x in range(self.cols)
+            if (x, y) not in occ and abs(x - hx) + abs(y - hy) >= 3
+        ]
+        if not candidates:
+            return False
+        pos = self.rng.choice(candidates)
+        total_w = sum(w for _, _, _, w in CURSED_FOOD_TIERS)
+        roll = self.rng.random() * total_w
+        chosen = CURSED_FOOD_TIERS[0]
+        acc = 0.0
+        for item in CURSED_FOOD_TIERS:
+            acc += item[3]
+            if roll <= acc:
+                chosen = item
+                break
+        variant, penalty, shrink_amt, _ = chosen
+        lifetime = self.rng.uniform(CURSED_LIFETIME_SEC - 1.2, CURSED_LIFETIME_SEC + 1.5)
+        self.foods.append(
+            FoodItem(
+                pos=pos,
+                kind=FoodKind.CURSED,
+                age=0.0,
+                lifetime=lifetime,
+                variant=variant,
+                points=penalty,
+                growth=-shrink_amt,
+            )
+        )
+        return True
 
     def _spawn_special_food(self) -> None:
         pool: list[FoodKind] = [FoodKind.GOLDEN, FoodKind.GOLDEN, FoodKind.CHRONO]
+        if len(self.body) >= 7:
+            pool.append(FoodKind.SHRINK)
+            if len(self.body) >= 14:
+                pool.append(FoodKind.SHRINK)
         if self.mode != GameMode.ZEN:
             if not self.has_shield:
                 pool.append(FoodKind.SHIELD)
             pool.append(FoodKind.GHOST)
         kind = self.rng.choice(pool)
-        life = GOLDEN_LIFETIME_SEC if kind == FoodKind.GOLDEN else SPECIAL_LIFETIME_SEC
-        self._spawn_food(kind, lifetime=life)
+        if kind == FoodKind.GOLDEN:
+            life = self.rng.uniform(GOLDEN_LIFETIME_SEC - 1.0, GOLDEN_LIFETIME_SEC + 1.5)
+            self._spawn_food(kind, lifetime=life, points=40, growth=2)
+        elif kind == FoodKind.SHRINK:
+            life = self.rng.uniform(SHRINK_LIFETIME_SEC - 1.0, SHRINK_LIFETIME_SEC + 1.5)
+            self._spawn_food(kind, lifetime=life, points=15, growth=-3)
+        else:
+            life = self.rng.uniform(SPECIAL_LIFETIME_SEC - 1.0, SPECIAL_LIFETIME_SEC + 1.5)
+            self._spawn_food(kind, lifetime=life)
 
     def _spawn_portal_pair(self, color_idx: int) -> None:
         a = self._random_empty_tile(margin=2)
@@ -749,9 +966,10 @@ class SnakeSimulation:
             self.walls.pop(p, None)
 
     def _food_reachable(self) -> bool:
-        if not self.foods:
+        safe_foods = [f for f in self.foods if f.kind != FoodKind.CURSED]
+        if not safe_foods:
             return True
-        target = self.foods[0].pos
+        target = safe_foods[0].pos
         start = self.body[0]
         blocked = set(self.walls.keys()) | set(list(self.body)[1:-1])
         q: deque[GridPos] = deque([start])
@@ -795,10 +1013,11 @@ class SnakeSimulation:
         return len(seen)
 
     def nearest_food_pos(self) -> GridPos | None:
-        if not self.foods:
+        safe_foods = [f for f in self.foods if f.kind != FoodKind.CURSED]
+        if not safe_foods:
             return None
         hx, hy = self.body[0]
-        return min(self.foods, key=lambda f: abs(f.pos[0] - hx) + abs(f.pos[1] - hy)).pos
+        return min(safe_foods, key=lambda f: abs(f.pos[0] - hx) + abs(f.pos[1] - hy)).pos
 
     def choose_ai_direction(self) -> Direction | None:
         """Smart autonomous pilot for the live animated title screen."""

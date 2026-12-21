@@ -244,6 +244,12 @@ def _draw_logo_serpent_stroke(
                     b_col = theme.portal_b if band_idx % 2 == 0 else theme.snake_highlight
                 elif theme.id == "obsidian":
                     b_col = theme.snake_outline if band_idx % 2 == 0 else theme.snake_highlight
+                elif theme.id == "sakura":
+                    b_col = theme.snake_highlight if band_idx % 2 == 0 else theme.snake_stripe
+                elif theme.id == "arctic":
+                    b_col = theme.portal_b if band_idx % 2 == 0 else theme.snake_highlight
+                elif theme.id == "sunset":
+                    b_col = theme.ui_gold if band_idx % 2 == 0 else theme.snake_stripe
                 else:
                     b_col = theme.ui_gold if band_idx % 2 == 0 else theme.snake_stripe
                 p_a = (px + nx * rad * 0.94, py + ny * rad * 0.94)
@@ -388,7 +394,15 @@ def _draw_logo_serpent_head(
     # Expressive gold/cyan iris eye + slit pupil + subtle glance + natural eyelid blink
     ex, ey = hx + head_r * 0.24, hy - head_r * 0.20
     er = max(5.0, head_r * 0.42)
-    iris_col = (255, 212, 68) if theme.id == "botanical" else ((120, 255, 255) if theme.id == "synth" else (255, 224, 112))
+    _iris_map = {
+        "botanical": (255, 212, 68),
+        "synth": (120, 255, 255),
+        "obsidian": (255, 224, 112),
+        "sakura": (255, 232, 168),
+        "arctic": (176, 248, 255),
+        "sunset": (255, 228, 128),
+    }
+    iris_col = _iris_map.get(theme.id, (255, 212, 68))
     pygame.draw.circle(hi_canvas, theme.snake_outline, (ex, ey), er + 1.5 * ss)
     if blink_t > 0.75:
         pygame.draw.circle(hi_canvas, theme.snake_head, (ex, ey), er)
@@ -631,7 +645,7 @@ def make_title_logo(
     tail_root_x = ex0
     tail_root_y = ey0
 
-    # Assign FRONT / BACK strictly by WHOLE LETTER — NEVER slicing the snake!
+    # Assign FRONT / BACK strictly by WHOLE LETTER so the snake is never sliced!
     # The unbroken snake passes: OVER L -> BEHIND I -> OVER T -> BEHIND H -> OVER E -> BEHIND R -> OVER I -> BEHIND N!
     # (Re-build front/back letter layers from scratch cleanly below.)
     front_letter_indices = {1, 3, 5, 7}
@@ -675,7 +689,7 @@ def make_title_logo(
     tail_t_start = weave_tvals[-1]
 
     # Precompute constant-length Forward-Kinematics tail bone chain starting at exact
-    # end tangent of weave_pts_full — preserves exact arc length during curling/wiggling!
+    # end tangent of weave_pts_full, preserving exact arc length during curling/wiggling!
     # Rest curve curls gracefully rightward and upward past the foreground 'N'.
     ex0, ey0, er0 = weave_pts_full[-1]
     prev_x, prev_y, _ = weave_pts_full[-2]
@@ -789,7 +803,7 @@ def render_animated_title_logo(
     nb = len(logo.tail_bones)
     for i, (rest_da, bone_len, rad) in enumerate(logo.tail_bones):
         u = (i + 1) / nb
-        # Smooth traveling bend wave propagates from root to tip — exact constant length!
+        # Smooth traveling bend wave propagates from root to tip at exact constant length!
         # Gentle slow curl-sway + subtle delayed tip flick (zero stretching or stiffness!)
         bend = (
             math.sin(time_sec * 2.7 - u * 2.6) * (0.012 + 0.048 * u)
@@ -820,7 +834,7 @@ def render_animated_title_logo(
     )
     screen.blit(pygame.transform.smoothscale(w_hi, (logo.width, logo.height)), (logo_x, logo_y))
 
-    # 3. Cached FRONT letters (I, H, R, N) — masks tail root seamlessly!
+    # 3. Cached FRONT letters (I, H, R, N) mask the tail root seamlessly!
     screen.blit(logo.front_layer, (logo_x, logo_y))
 
     # 4. Animate sculpted serpent 'S' (gentle breathing + subtle head bob!)
@@ -955,6 +969,39 @@ def make_background(width: int, height: int, theme: Theme) -> pygame.Surface:
             br = rng.randint(45, 130)
             pygame.draw.circle(bokeh, (78, 138, 92, 16), (bx, by), br)
         bg.blit(bokeh, (0, 0))
+    elif theme.id == "sakura":
+        # Soft warm blossom bokeh in outer frame
+        rng = random.Random(202)
+        bokeh = pygame.Surface((width, height), pygame.SRCALPHA)
+        for _ in range(20):
+            bx = rng.randint(0, width)
+            by = rng.randint(0, height)
+            br = rng.randint(36, 115)
+            pygame.draw.circle(bokeh, (242, 148, 186, 15), (bx, by), br)
+        bg.blit(bokeh, (0, 0))
+    elif theme.id == "arctic":
+        # Smooth curved aurora ribbons + crisp frost dust
+        aurora = pygame.Surface((width, height), pygame.SRCALPHA)
+        for i, col in enumerate(((88, 228, 212, 16), (96, 188, 248, 15), (146, 168, 255, 11))):
+            pts = [
+                (
+                    int(-40 + (width + 80) * (k / 16.0)),
+                    int(height * (0.18 + i * 0.14) + math.sin(k * 0.45 + i * 1.4) * height * 0.065),
+                )
+                for k in range(17)
+            ]
+            pygame.draw.lines(aurora, col, False, pts, width=52)
+        rng = random.Random(303)
+        for _ in range(28):
+            pygame.draw.circle(aurora, (220, 248, 255, rng.randint(18, 42)), (rng.randint(0, width), rng.randint(0, height)), rng.randint(1, 3))
+        bg.blit(aurora, (0, 0))
+    elif theme.id == "sunset":
+        # Warm golden-hour diagonal haze bands
+        haze = pygame.Surface((width, height), pygame.SRCALPHA)
+        for i in range(5):
+            y = int(height * (0.12 + i * 0.18))
+            pygame.draw.line(haze, (255, 142, 82, 10 + (4 - i) * 2), (0, y), (width, y - 48), width=42)
+        bg.blit(haze, (0, 0))
 
     vig = make_vignette(width, height, theme.vignette_alpha)
     bg.blit(vig, (0, 0))
@@ -993,8 +1040,8 @@ def make_arena_surface(
                     py = rect.y + rng.randint(4, max(5, tile_size - 5))
                     speck = _lerp_color(base, (255, 250, 220), 0.08)
                     pygame.draw.circle(surf, speck, (px, py), 1)
-            elif theme.id == "synth":
-                # Subtle inner tile corner ticks for cyber feel
+            elif theme.id in ("synth", "arctic"):
+                # Subtle inner tile corner ticks for cyber/crystal feel
                 if show_grid:
                     pygame.draw.rect(surf, theme.tile_grid_line, rect, width=1)
                 else:
@@ -1003,12 +1050,13 @@ def make_arena_surface(
                     pygame.draw.line(cs, corner, (0, 0), (4, 0), 1)
                     pygame.draw.line(cs, corner, (0, 0), (0, 4), 1)
                     surf.blit(cs, rect.topleft)
-            elif theme.id == "obsidian":
+            elif theme.id in ("obsidian", "sunset"):
                 # Fine hairline stone tile bevel
                 if show_grid:
                     pygame.draw.rect(surf, theme.tile_grid_line, rect, width=1)
                 else:
-                    hi = _lerp_color(base, (255, 240, 200), 0.04)
+                    tint = (255, 240, 200) if theme.id == "obsidian" else (255, 204, 168)
+                    hi = _lerp_color(base, tint, 0.04)
                     pygame.draw.line(surf, hi, (rect.x + 2, rect.y + 1), (rect.right - 3, rect.y + 1), 1)
 
             if show_grid and theme.organic_details:
@@ -1050,6 +1098,171 @@ def make_arena_surface(
 
 def _supersample_done(hi: pygame.Surface, target_size: int) -> pygame.Surface:
     return pygame.transform.smoothscale(hi, (target_size, target_size))
+
+
+def make_regular_food_sprite(variant: str, tile_size: int, theme: Theme) -> pygame.Surface:
+    """Create a 4x supersampled crisp sprite for regular edible tiers (tier1/tier2/tier3)."""
+    if variant == "tier1":
+        return make_food_sprite(FoodKind.APPLE, tile_size, theme)
+
+    size = max(24, int(tile_size * 1.15))
+    scale = 4
+    s = size * scale
+    hi = pygame.Surface((s, s), pygame.SRCALPHA)
+    cx = s / 2.0
+    cy = s / 2.0
+    r = s * 0.31
+
+    if theme.food_shape == "apple":
+        if variant == "tier2":
+            # Glossy twin cherries (+20) with curving stems & fresh leaf
+            c1 = (int(cx - r * 0.50), int(cy + r * 0.36))
+            c2 = (int(cx + r * 0.50), int(cy + r * 0.40))
+            cr = int(r * 0.66)
+            pygame.draw.ellipse(hi, (0, 0, 0, 68), (cx - r * 1.06, cy + r * 0.80, r * 2.12, r * 0.44))
+            # Curved stems joining at top
+            stem_w = max(3, int(scale * 1.9))
+            top = (cx + r * 0.04, cy - r * 1.04)
+            pygame.draw.lines(hi, theme.apple_stem, False, [c1, (cx - r * 0.36, cy - r * 0.40), top], width=stem_w)
+            pygame.draw.lines(hi, theme.apple_stem, False, [c2, (cx + r * 0.38, cy - r * 0.36), top], width=stem_w)
+            # Crisp small leaf
+            leaf_pts = [
+                top,
+                (top[0] + r * 0.64, top[1] - r * 0.24),
+                (top[0] + r * 0.94, top[1] + r * 0.22),
+                (top[0] + r * 0.30, top[1] + r * 0.26),
+            ]
+            pygame.draw.polygon(hi, theme.apple_leaf, leaf_pts)
+            # Glossy twin cherry berries
+            berry_dark = _lerp_color(theme.apple_dark, (118, 12, 46), 0.45)
+            berry_main = _lerp_color(theme.apple_main, (220, 38, 108), 0.38)
+            for bx, by in (c1, c2):
+                pygame.draw.circle(hi, berry_dark, (bx, by + int(r * 0.06)), cr)
+                pygame.draw.circle(hi, berry_main, (bx, by), int(cr * 0.88))
+                pygame.draw.ellipse(hi, (255, 214, 224), (bx - cr * 0.52, by - cr * 0.52, cr * 0.44, cr * 0.56))
+                pygame.draw.circle(hi, (255, 248, 250), (int(bx - cr * 0.30), int(by - cr * 0.34)), max(2, int(cr * 0.16)))
+        else:
+            # Big juicy watermelon slice (+35), visibly fullest tier
+            pygame.draw.ellipse(hi, (0, 0, 0, 70), (cx - r * 1.12, cy + r * 0.72, r * 2.24, r * 0.48))
+            rind_col = (46, 158, 86) if theme.id == "botanical" else (112, 192, 134)
+            rind_dark = (26, 102, 54)
+            pith_col = (244, 246, 228)
+            flesh_col = (255, 88, 108)
+            flesh_dark = (206, 48, 72)
+
+            def _arc_pts(radius_x: float, radius_y: float, y_off: float, steps: int = 20) -> list[tuple[float, float]]:
+                pts_a: list[tuple[float, float]] = []
+                for i in range(steps + 1):
+                    ang = 0.06 * math.pi + (0.88 * math.pi) * (i / steps)
+                    pts_a.append((cx + math.cos(ang) * radius_x, cy + y_off + math.sin(ang) * radius_y))
+                return pts_a
+
+            rind_pts = _arc_pts(r * 1.32, r * 1.56, -r * 0.68)
+            pith_pts = _arc_pts(r * 1.14, r * 1.32, -r * 0.68)
+            flesh_pts = _arc_pts(r * 1.00, r * 1.14, -r * 0.68)
+
+            pygame.draw.polygon(hi, rind_dark, rind_pts)
+            pygame.draw.polygon(hi, rind_col, _arc_pts(r * 1.25, r * 1.46, -r * 0.69))
+            pygame.draw.polygon(hi, pith_col, pith_pts)
+            pygame.draw.polygon(hi, flesh_dark, flesh_pts)
+            pygame.draw.polygon(hi, flesh_col, _arc_pts(r * 0.93, r * 1.04, -r * 0.70))
+            # Glossy flat cut top edge
+            pygame.draw.line(hi, (255, 204, 212), (cx - r * 0.86, cy - r * 0.44), (cx + r * 0.86, cy - r * 0.44), max(4, int(scale * 2.0)))
+            # Tiny dark melon seeds across juicy slice
+            for sx, sy in ((-0.46, -0.10), (0.0, 0.04), (0.46, -0.10), (-0.24, -0.22), (0.24, -0.22)):
+                pygame.draw.ellipse(hi, (42, 22, 28), (cx + sx * r - r * 0.07, cy + sy * r - r * 0.11, r * 0.14, r * 0.22))
+
+    elif theme.food_shape == "orb":
+        if variant == "tier2":
+            # Glowing hex energy cell (+20)
+            col_main = theme.portal_a if theme.id == "synth" else (255, 148, 72)
+            col_dark = _lerp_color(col_main, (16, 18, 42), 0.56)
+            col_hi = _lerp_color(col_main, (255, 255, 255), 0.55)
+            outer = [
+                (cx + math.cos(math.pi / 6 + i * math.pi / 3) * r * 1.14,
+                 cy + math.sin(math.pi / 6 + i * math.pi / 3) * r * 1.14)
+                for i in range(6)
+            ]
+            inner = [
+                (cx + math.cos(math.pi / 6 + i * math.pi / 3) * r * 0.64,
+                 cy + math.sin(math.pi / 6 + i * math.pi / 3) * r * 0.64)
+                for i in range(6)
+            ]
+            pygame.draw.polygon(hi, col_dark, outer)
+            pygame.draw.polygon(hi, col_main, outer, width=max(4, scale * 2))
+            pygame.draw.polygon(hi, col_main, inner)
+            pygame.draw.polygon(hi, col_hi, outer, width=max(2, scale))
+            pygame.draw.circle(hi, (255, 255, 255), (int(cx - r * 0.14), int(cy - r * 0.14)), max(3, int(r * 0.20)))
+        else:
+            # Radiant nova diamond (+35), biggest energetic beacon
+            col_main = theme.portal_b if theme.id == "synth" else (255, 224, 92)
+            col_hi = _lerp_color(col_main, (255, 255, 255), 0.62)
+            col_dark = _lerp_color(col_main, (32, 10, 48), 0.52)
+            outer = [(cx, cy - r * 1.28), (cx + r * 1.22, cy), (cx, cy + r * 1.28), (cx - r * 1.22, cy)]
+            mid = [(cx, cy - r * 0.92), (cx + r * 0.86, cy), (cx, cy + r * 0.92), (cx - r * 0.86, cy)]
+            inner = [(cx, cy - r * 0.44), (cx + r * 0.40, cy), (cx, cy + r * 0.44), (cx - r * 0.40, cy)]
+            pygame.draw.polygon(hi, col_dark, outer)
+            pygame.draw.polygon(hi, col_main, mid)
+            pygame.draw.polygon(hi, (255, 255, 255), inner)
+            pygame.draw.polygon(hi, col_hi, outer, width=max(3, scale * 2))
+            # Corner sparkle ticks
+            tick = r * 0.28
+            for tx, ty in ((cx - r * 0.98, cy - r * 0.96), (cx + r * 0.98, cy - r * 0.96)):
+                pygame.draw.line(hi, col_hi, (tx - tick * 0.5, ty), (tx + tick * 0.5, ty), max(2, scale))
+                pygame.draw.line(hi, col_hi, (tx, ty - tick * 0.5), (tx, ty + tick * 0.5), max(2, scale))
+    else:
+        # Faceted jewel family ("gem": Obsidian, Arctic)
+        pygame.draw.ellipse(hi, (0, 0, 0, 74), (cx - r * 0.82, cy + r * 0.74, r * 1.64, r * 0.46))
+        if variant == "tier2":
+            # Full faceted emerald / jade marquise shard (+20)
+            col_main = (62, 214, 156) if theme.id == "obsidian" else (96, 238, 224)
+            col_dark = _lerp_color(col_main, (8, 42, 34), 0.55)
+            col_hi = _lerp_color(col_main, (240, 255, 248), 0.65)
+            outer = [
+                (cx, cy - r * 1.22),
+                (cx + r * 0.94, cy - r * 0.12),
+                (cx, cy + r * 1.16),
+                (cx - r * 0.94, cy - r * 0.12),
+            ]
+            inner = [
+                (cx, cy - r * 0.68),
+                (cx + r * 0.48, cy - r * 0.08),
+                (cx, cy + r * 0.62),
+                (cx - r * 0.48, cy - r * 0.08),
+            ]
+            pygame.draw.polygon(hi, col_dark, outer)
+            pygame.draw.polygon(hi, col_main, outer)
+            pygame.draw.polygon(hi, col_dark, [outer[1], outer[2], inner[2], inner[1]])
+            pygame.draw.polygon(hi, col_hi, [outer[0], outer[3], inner[3], inner[0]])
+            pygame.draw.polygon(hi, _lerp_color(col_main, col_hi, 0.55), inner)
+            pygame.draw.polygon(hi, theme.golden_main if theme.id == "obsidian" else (210, 252, 255), outer, width=max(3, scale * 2))
+        else:
+            # Grand royal octagonal amethyst / sapphire jewel (+35)
+            col_main = (186, 108, 252) if theme.id == "obsidian" else (142, 162, 255)
+            col_dark = _lerp_color(col_main, (26, 12, 54), 0.58)
+            col_hi = _lerp_color(col_main, (250, 242, 255), 0.66)
+            outer = [
+                (cx + math.cos(math.pi / 8 + i * math.pi / 4) * r * 1.24,
+                 cy + math.sin(math.pi / 8 + i * math.pi / 4) * r * 1.24)
+                for i in range(8)
+            ]
+            inner = [
+                (cx + math.cos(math.pi / 8 + i * math.pi / 4) * r * 0.66,
+                 cy + math.sin(math.pi / 8 + i * math.pi / 4) * r * 0.66)
+                for i in range(8)
+            ]
+            pygame.draw.polygon(hi, col_dark, outer)
+            pygame.draw.polygon(hi, col_main, outer)
+            for i in range(8):
+                j = (i + 1) % 8
+                if i in (0, 1, 2, 3):
+                    pygame.draw.polygon(hi, col_dark, [outer[i], outer[j], inner[j], inner[i]])
+                elif i in (5, 6):
+                    pygame.draw.polygon(hi, _lerp_color(col_main, col_hi, 0.42), [outer[i], outer[j], inner[j], inner[i]])
+            pygame.draw.polygon(hi, col_hi, inner)
+            pygame.draw.polygon(hi, theme.golden_main if theme.id == "obsidian" else (232, 244, 255), outer, width=max(3, scale * 2))
+
+    return _supersample_done(hi, size)
 
 
 def make_food_sprite(kind: FoodKind, tile_size: int, theme: Theme) -> pygame.Surface:
@@ -1200,7 +1413,88 @@ def make_food_sprite(kind: FoodKind, tile_size: int, theme: Theme) -> pygame.Sur
         pygame.draw.circle(hi, (255, 255, 255), (int(cx - r * 0.32), int(cy - r * 0.23)), max(2, er // 2))
         pygame.draw.circle(hi, (255, 255, 255), (int(cx + r * 0.24), int(cy - r * 0.23)), max(2, er // 2))
 
+    elif kind == FoodKind.SHRINK:
+        # Rare purifying trim potion: luminous mint/seafoam crystal vial with downward trim chevron
+        mint = (82, 242, 198)
+        deep = (18, 96, 86)
+        glass = (224, 255, 246)
+        cork = (196, 148, 96)
+        pygame.draw.ellipse(hi, (0, 0, 0, 62), (cx - r * 0.68, cy + r * 0.72, r * 1.36, r * 0.42))
+        # Bottle neck & cork stopper
+        pygame.draw.rect(hi, cork, (cx - r * 0.26, cy - r * 1.06, r * 0.52, r * 0.32), border_radius=int(r * 0.10))
+        pygame.draw.rect(hi, glass, (cx - r * 0.30, cy - r * 0.78, r * 0.60, r * 0.34), border_radius=int(r * 0.08))
+        pygame.draw.rect(hi, deep, (cx - r * 0.34, cy - r * 0.76, r * 0.68, r * 0.14), border_radius=int(r * 0.06))
+        # Round glass bulb
+        bulb_cy = cy + r * 0.20
+        bulb_r = r * 0.80
+        pygame.draw.circle(hi, deep, (int(cx), int(bulb_cy)), int(bulb_r * 1.08))
+        pygame.draw.circle(hi, mint, (int(cx), int(bulb_cy)), int(bulb_r * 0.92))
+        pygame.draw.circle(hi, (176, 255, 232), (int(cx - r * 0.22), int(bulb_cy - r * 0.20)), int(bulb_r * 0.36))
+        pygame.draw.circle(hi, (255, 255, 255), (int(cx - r * 0.28), int(bulb_cy - r * 0.26)), max(2, int(bulb_r * 0.16)))
+        # Crisp double downward chevron signifying "shrink"
+        cw = max(4, int(scale * 2.0))
+        for dy in (-0.06, 0.26):
+            yy = bulb_cy + r * dy
+            pygame.draw.lines(
+                hi, deep, False,
+                [(cx - r * 0.30, yy - r * 0.14), (cx, yy + r * 0.14), (cx + r * 0.30, yy - r * 0.14)],
+                width=cw,
+            )
+
+    elif kind == FoodKind.CURSED:
+        return make_cursed_food_sprite("tier1", tile_size, theme)
+
     return _supersample_done(hi, size)
+
+
+def make_cursed_food_sprite(variant: str, tile_size: int, theme: Theme) -> pygame.Surface:
+    """Create a dark smoky shadow/cursed twin of any regular edible variant."""
+    base = make_regular_food_sprite(variant, tile_size, theme).copy().convert_alpha()
+    w, h = base.get_size()
+    rgb = pygame.surfarray.pixels3d(base)
+    alpha = pygame.surfarray.pixels_alpha(base)
+
+    # Desaturate & shift into deep smoky obsidian-indigo with subtle violet core
+    lum = (0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]).astype(np.float32)
+    shadow_r = np.clip(lum * 0.34 + 28.0, 0, 255)
+    shadow_g = np.clip(lum * 0.14 + 8.0, 0, 255)
+    shadow_b = np.clip(lum * 0.44 + 44.0, 0, 255)
+    rgb[:, :, 0] = shadow_r.astype(np.uint8)
+    rgb[:, :, 1] = shadow_g.astype(np.uint8)
+    rgb[:, :, 2] = shadow_b.astype(np.uint8)
+
+    # Build a crisp crimson-violet cursed outline around the silhouette
+    mask_f = (alpha > 90).astype(np.float32)
+    pad = np.pad(mask_f, 1, mode="constant")
+    dil = (
+        pad[1:-1, 1:-1] + pad[:-2, 1:-1] + pad[2:, 1:-1]
+        + pad[1:-1, :-2] + pad[1:-1, 2:]
+        + pad[:-2, :-2] + pad[:-2, 2:] + pad[2:, :-2] + pad[2:, 2:]
+    )
+    edge = (dil > 0) & (mask_f < 0.5)
+    del rgb, alpha
+
+    out = base.copy()
+    o_rgb = pygame.surfarray.pixels3d(out)
+    o_alpha = pygame.surfarray.pixels_alpha(out)
+    o_rgb[edge, 0] = 228
+    o_rgb[edge, 1] = 48
+    o_rgb[edge, 2] = 148
+    o_alpha[edge] = 225
+    del o_rgb, o_alpha
+
+    # Crisp glowing crimson fissure across the center so it reads as corrupted immediately
+    cx, cy = w * 0.5, h * 0.5
+    s = min(w, h) * 0.22
+    crack = [
+        (cx - s * 0.72, cy - s * 0.58),
+        (cx - s * 0.10, cy - s * 0.12),
+        (cx + s * 0.16, cy + s * 0.08),
+        (cx + s * 0.68, cy + s * 0.56),
+    ]
+    pygame.draw.lines(out, (255, 72, 148, 225), False, crack, width=max(2, int(tile_size * 0.06)))
+    pygame.draw.line(out, (255, 192, 222, 200), crack[1], crack[2], width=max(1, int(tile_size * 0.03)))
+    return out
 
 
 def make_wall_sprite(tile_size: int, theme: Theme) -> pygame.Surface:
@@ -1260,6 +1554,10 @@ class SpriteCache:
         self._sprite_key: tuple[str, int] | None = None
         self.foods: dict[FoodKind, pygame.Surface] = {}
         self.glows: dict[FoodKind, pygame.Surface] = {}
+        self.regular_foods: dict[str, pygame.Surface] = {}
+        self.regular_glows: dict[str, pygame.Surface] = {}
+        self.cursed_foods: dict[str, pygame.Surface] = {}
+        self.cursed_glow: pygame.Surface | None = None
         self.wall: pygame.Surface | None = None
         self.head_glow: pygame.Surface | None = None
         self.portal_glow_a: pygame.Surface | None = None
@@ -1295,6 +1593,16 @@ class SpriteCache:
             return
         self._sprite_key = key
         self.foods = {k: make_food_sprite(k, tile_size, theme) for k in FoodKind}
+        self.regular_foods = {
+            "tier1": self.foods[FoodKind.APPLE],
+            "tier2": make_regular_food_sprite("tier2", tile_size, theme),
+            "tier3": make_regular_food_sprite("tier3", tile_size, theme),
+        }
+        self.cursed_foods = {
+            "tier1": make_cursed_food_sprite("tier1", tile_size, theme),
+            "tier2": make_cursed_food_sprite("tier2", tile_size, theme),
+            "tier3": make_cursed_food_sprite("tier3", tile_size, theme),
+        }
         glow_sz = max(48, int(tile_size * 2.5))
         self.glows = {
             FoodKind.APPLE: make_radial_glow(glow_sz, theme.apple_glow[:3], theme.apple_glow[3], 2.4),
@@ -1302,6 +1610,22 @@ class SpriteCache:
             FoodKind.CHRONO: make_radial_glow(glow_sz, theme.chrono_color, 105, 2.2),
             FoodKind.SHIELD: make_radial_glow(glow_sz, theme.shield_color, 110, 2.2),
             FoodKind.GHOST: make_radial_glow(glow_sz, theme.ghost_tint, 105, 2.2),
+            FoodKind.SHRINK: make_radial_glow(glow_sz, (82, 242, 198), 118, 2.1),
+            FoodKind.CURSED: make_radial_glow(glow_sz, (196, 36, 128), 124, 2.0),
+        }
+        self.cursed_glow = self.glows[FoodKind.CURSED]
+        if theme.food_shape == "apple":
+            t2_col, t3_col = (242, 68, 128), (255, 96, 118)
+        elif theme.food_shape == "orb":
+            t2_col = theme.portal_a if theme.id == "synth" else (255, 152, 76)
+            t3_col = theme.portal_b if theme.id == "synth" else (255, 224, 96)
+        else:
+            t2_col = (68, 222, 162) if theme.id == "obsidian" else (96, 238, 224)
+            t3_col = (192, 114, 255) if theme.id == "obsidian" else (148, 168, 255)
+        self.regular_glows = {
+            "tier1": self.glows[FoodKind.APPLE],
+            "tier2": make_radial_glow(glow_sz, t2_col, 92, 2.3),
+            "tier3": make_radial_glow(glow_sz, t3_col, 112, 2.1),
         }
         self.wall = make_wall_sprite(tile_size, theme)
         self.head_glow = make_radial_glow(max(56, int(tile_size * 2.8)), theme.snake_glow[:3], theme.snake_glow[3], 2.5)

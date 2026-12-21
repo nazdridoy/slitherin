@@ -46,7 +46,8 @@ class SnakeApp:
         self.selected_speed = "normal"
         self.time_sec = 0.0
 
-        self.sound = SoundEngine(enabled=True)
+        self.sound = SoundEngine(enabled=True, initial_theme=self.theme.id)
+        self.sound.preload_themes(tuple(t.id for t in THEMES))
         self.effects = EffectsManager(DEFAULT_WIDTH, DEFAULT_HEIGHT)
         self.renderer = GameRenderer()
 
@@ -78,12 +79,14 @@ class SnakeApp:
 
     def _cycle_theme(self) -> None:
         self.theme_idx = (self.theme_idx + 1) % len(THEMES)
+        self.sound.set_theme(self.theme.id)
         self.sound.play("click")
 
     def _set_theme(self, theme_id: str) -> None:
         for i, t in enumerate(THEMES):
             if t.id == theme_id:
                 self.theme_idx = i
+                self.sound.set_theme(self.theme.id)
                 self.sound.play("click")
                 break
 
@@ -202,23 +205,46 @@ class SnakeApp:
             cx, cy = layout.tile_center(ev.pos) if ev.pos is not None else (self.screen.get_width() / 2, self.screen.get_height() / 2)
 
             if ev.kind == "eat":
+                is_t3 = ev.variant == "tier3"
+                is_t2 = ev.variant == "tier2"
+                if th.food_shape == "apple":
+                    burst_col = (255, 96, 118) if is_t3 else ((242, 68, 128) if is_t2 else th.apple_main)
+                elif th.food_shape == "orb":
+                    burst_col = (
+                        (th.portal_b if th.id == "synth" else (255, 224, 96))
+                        if is_t3
+                        else ((th.portal_a if th.id == "synth" else (255, 152, 76)) if is_t2 else th.apple_main)
+                    )
+                else:
+                    burst_col = (
+                        ((192, 114, 255) if th.id == "obsidian" else (148, 168, 255))
+                        if is_t3
+                        else (((68, 222, 162) if th.id == "obsidian" else (96, 238, 224)) if is_t2 else th.apple_main)
+                    )
+
                 if not is_demo:
-                    self.sound.play("eat", combo=ev.combo)
-                    self.effects.add_shake(2.6 + min(3.0, ev.combo * 0.5))
+                    self.sound.play("eat", combo=ev.combo + (1 if is_t3 else 0))
+                    shake_amt = (3.6 if is_t3 else (3.0 if is_t2 else 2.6)) + min(3.0, ev.combo * 0.5)
+                    self.effects.add_shake(shake_amt)
                     txt = f"+{ev.value}" if ev.combo == 1 else f"+{ev.value}  x{ev.combo}"
-                    self.effects.spawn_text(cx, cy - 12, txt, th.ui_gold if ev.combo >= 3 else th.ui_text, scale=0.95 + ev.combo * 0.06)
-                self.effects.trigger_eat_punch(1.0)
+                    txt_col = th.ui_gold if (ev.combo >= 3 or is_t3) else th.ui_text
+                    txt_sc = (1.12 if is_t3 else (1.02 if is_t2 else 0.95)) + ev.combo * 0.06
+                    self.effects.spawn_text(cx, cy - 12, txt, txt_col, scale=txt_sc)
+                self.effects.trigger_eat_punch(1.22 if is_t3 else (1.08 if is_t2 else 1.0))
+                p_count = (18 if is_t3 else (16 if is_t2 else 14)) if not is_demo else 8
                 self.effects.spawn_burst(
-                    cx, cy, th.apple_main, count=14 if not is_demo else 8,
-                    speed_min=60, speed_max=200, radius_min=2.5, radius_max=5.5,
-                    glow=th.add_glow_pass,
+                    cx, cy, burst_col, count=p_count,
+                    speed_min=65, speed_max=235 if is_t3 else 200, radius_min=2.5, radius_max=6.0 if is_t3 else 5.5,
+                    glow=th.add_glow_pass or is_t3,
                 )
                 if th.organic_details:
                     self.effects.spawn_burst(
                         cx, cy, th.apple_leaf, count=4, speed_min=50, speed_max=140,
                         radius_min=3.5, radius_max=5.0, gravity=120, kind="leaf",
                     )
-                self.effects.spawn_shockwave(cx, cy, layout.tile_size * 1.45, th.apple_main, life=0.34, width=3)
+                self.effects.spawn_shockwave(
+                    cx, cy, layout.tile_size * (1.85 if is_t3 else 1.45), burst_col, life=0.38 if is_t3 else 0.34, width=3
+                )
 
             elif ev.kind == "golden_eat":
                 if not is_demo:
@@ -271,6 +297,34 @@ class SnakeApp:
                         radius_min=2.0, radius_max=3.5, life_min=0.14, life_max=0.26, gravity=0, kind="spark",
                     )
 
+            elif ev.kind == "cursed_eat":
+                if not is_demo:
+                    self.sound.play("cursed")
+                    self.effects.add_shake(4.8)
+                    self.effects.add_flash((168, 36, 118), alpha=42)
+                    parts = [f"{ev.value}" if ev.value < 0 else "CURSED!"]
+                    if ev.extra:
+                        parts.append(f"LEN {ev.extra}")
+                    self.effects.spawn_text(cx, cy - 16, "  •  ".join(parts), (255, 108, 152), scale=1.06, life=1.15)
+                self.effects.spawn_burst(
+                    cx, cy, (206, 48, 138), count=18, speed_min=65, speed_max=220,
+                    radius_min=2.5, radius_max=6.0, gravity=90, glow=True,
+                )
+                self.effects.spawn_shockwave(cx, cy, layout.tile_size * 1.9, (206, 48, 138), life=0.40, width=3)
+
+            elif ev.kind == "shrink":
+                mint = (82, 242, 198)
+                if not is_demo:
+                    self.sound.play("shrink")
+                    self.effects.add_shake(3.0)
+                    self.effects.add_flash(mint, alpha=30)
+                    label = f"+{ev.value}  TRIM {ev.extra}" if ev.extra.startswith("-") else f"+{ev.value}  TRIM"
+                    self.effects.spawn_text(cx, cy - 16, label, mint, scale=1.12, life=1.15)
+                self.effects.spawn_burst(
+                    cx, cy, mint, count=18, speed_min=60, speed_max=215, gravity=40, glow=True,
+                )
+                self.effects.spawn_shockwave(cx, cy, layout.tile_size * 1.9, mint, life=0.42, width=3)
+
             elif ev.kind == "shield_break":
                 self.sound.play("shield_break")
                 self.effects.add_shake(9.0)
@@ -278,7 +332,7 @@ class SnakeApp:
                 self.effects.add_flash(th.shield_color, alpha=82)
                 self.effects.spawn_burst(cx, cy, th.shield_color, count=26, speed_min=100, speed_max=320, gravity=160, glow=True)
                 self.effects.spawn_shockwave(cx, cy, layout.tile_size * 2.6, th.shield_color, life=0.5, width=4)
-                self.effects.spawn_text(cx, cy - 16, "SAVED!", th.shield_color, scale=1.25, life=1.1)
+                self.effects.spawn_text(cx, cy - 16, ev.extra or "SAVED!", th.shield_color, scale=1.25, life=1.1)
 
             elif ev.kind == "wall_spawn":
                 self.sound.play("wall_spawn")
@@ -329,6 +383,14 @@ class SnakeApp:
                             break
 
             hitstop_active = self.effects.update(dt)
+
+            if self.state == AppState.PLAYING:
+                self.sound.set_duck(1.0)
+            elif self.state == AppState.MENU:
+                self.sound.set_duck(0.85)
+            else:
+                self.sound.set_duck(0.48)
+            self.sound.update(dt)
 
             if self.state == AppState.MENU:
                 self.demo_sim.update(dt)

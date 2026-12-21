@@ -1,0 +1,106 @@
+# Slitherin: Game Mechanics
+
+Reference guide for gameplay rules, scoring, items, spawn pacing, and presets in **Slitherin v0.2.0**.
+
+## Grid & Movement
+
+- **Arena size:** `22 × 16` tiles (fixed grid logic with 60 FPS interpolated visuals).
+- **Starting length:** `4` segments; **minimum length:** `3` segments (never shrinks below `3`).
+- **Input buffering:** up to `3` directional inputs can be queued ahead of the next tick. Direct 180° reversals are rejected.
+- **Coyote grace:** `85 ms` window before a lethal wall, obstacle, or self-collision resolves, allowing last-moment turns (disabled when holding a Shield or in Zen).
+
+## Game Modes
+
+| Key | Mode | Edges | Obstacles | Game Over | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `1` | **Classic** | Solid walls | None | Yes | Standard walled arena with gradual speed ramp. |
+| `2` | **Wrap** | Loops across edges | None | Yes | Exiting one side enters seamlessly on the opposite side. |
+| `3` | **Portals** | Solid walls | 2 portal pairs | Yes | Teleport pairs spawn at least `8` tiles apart (Manhattan distance). |
+| `4` | **Gauntlet** | Solid walls | Growing walls | Yes | Spawns a wall every `2` regular edibles eaten (capped at 20% of tiles; checked for food reachability). |
+| `5` | **Zen** | Loops across edges | None | No | Up to `4` regular edibles on screen; gentle speed ramp; no Cursed spawns. |
+
+High scores are tracked independently per mode.
+
+## Speed Presets & Ramp
+
+Speed is measured in tiles per second and ramps as you eat regular edibles or Golden Stars (`+0.11` tiles/s per item, or `+0.045` in Zen):
+
+| Preset | Base Speed | Max Speed Bonus | Top Speed |
+| --- | --- | --- | --- |
+| **Chill** | `5.5` t/s | `+2.8` t/s | `8.3` t/s |
+| **Normal** | `7.5` t/s | `+5.8` t/s | `13.3` t/s |
+| **Fast** | `11.0` t/s | `+7.5` t/s | `18.5` t/s |
+
+When **Chrono** is active, movement speed is multiplied by `0.62` (minimum floor `3.5` t/s).
+
+## Combo System
+
+- Eating a regular edible, Golden Star, power-up, or Shrink Tonic resets the combo timer to `4.2 s`.
+- Eating again before the timer expires increments the combo multiplier up to `x5`.
+- Letting the timer expire resets combo to `x1`.
+- Eating a **Cursed** edible immediately resets combo to `x1` (unless purified by a Shield).
+
+## Regular Edibles
+
+Multiple regular edibles can be active at once: up to `3` on standard boards (`4` in Zen). Runs start with `1` guaranteed Tier 1 item plus `1` weighted roll (`2` bonus rolls in Zen). Higher tiers are visibly larger and match the active theme's visual family.
+
+| Tier | Points | Growth | Spawn Weight | Lifetime | Botanical / Sakura | Cyber / Sunset | Obsidian / Arctic |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Tier 1** | `10 × combo` | `+1` | `62%` | Permanent* | Apple | Pulse Orb | Ruby Pentagon |
+| **Tier 2** | `20 × combo` | `+1` | `28%` | Permanent | Twin Cherries | Hex Cell | Emerald Shard |
+| **Tier 3** | `35 × combo` | `+2` | `10%` | `11.5–14.8 s` | Watermelon Slice | Nova Diamond | Amethyst / Sapphire Octagon |
+
+- At most `1` Tier 3 item is active at a time.
+- When the board runs low on regular edibles, missing slots refill after a jittered `1.4–3.9 s` delay (`0.9–2.6 s` in Zen). If the board ever hits `0` regular items, a permanent Tier 1 spawns immediately.
+- \*When a Tier 1 spawns as the guaranteed safety fallback, it has no expiration timer.
+
+## Special Pickups
+
+At most `1` helpful special pickup is active at a time, spawning every `8.5–14.5 s` (jittered). Each displays a countdown ring and blinks during its final `2.2 s`.
+
+| Pickup | Points | Growth / Length | Duration / Effect | Eligibility |
+| --- | --- | --- | --- | --- |
+| **Golden Star** | `40 × combo` | `+2` | Bonus score & growth. Lifetime: `8.0–10.5 s`. | All modes |
+| **Chrono** | `20 × combo` | `0` | Slows movement by `38%` (`0.62×`) for `6.5 s`. Lifetime: `9.5–12.0 s`. | All modes |
+| **Shield** | `20 × combo` | `0` | Absorbs one lethal hit or purifies one Cursed edible. Lifetime: `9.5–12.0 s`. | Non-Zen, if no shield held |
+| **Ghost** | `25 × combo` | `0` | Pass through your own body for `5.5 s`. Lifetime: `9.5–12.0 s`. | Non-Zen |
+| **Shrink Tonic** | `15 × combo` | `-3` length | Trims pending growth first, then tail (min length `3`). Keeps & builds combo. Lifetime: `10.0–12.5 s`. | Length `≥ 7` (doubled weight at length `≥ 14`) |
+
+### Shield Behavior
+
+- **Wall hit:** consumes Shield and bounces you onto a safe perpendicular direction (dies only if completely boxed in).
+- **Obstacle hit:** consumes Shield and shatters the obstacle block.
+- **Self-collision:** consumes Shield and grants `1.4 s` of Ghost phase to escape your coil.
+- **Cursed edible:** consumes Shield and purifies the item (`PURIFIED`) with no point, combo, or length penalty.
+
+## Shadow / Cursed Edibles
+
+Corrupted, trembling violet twins of any regular edible tier, marked with a magenta outline, glowing crack, and countdown ring.
+
+- **Availability:** non-Zen modes only, once snake length is `≥ 5`.
+- **Spawn rules:** at most `1` active at a time; spawns every `11.0–18.0 s` (jittered), always at least `3` tiles from the snake head (Manhattan distance).
+- **Lifetime:** `9.3–12.0 s`.
+- **Ignored by:** obstacle reachability checks and the menu AI snake.
+
+| Tier | Point Penalty | Length Change | Spawn Weight |
+| --- | --- | --- | --- |
+| **Cursed Tier 1** | `-15` | `-2` | `55%` |
+| **Cursed Tier 2** | `-25` | `-2` | `30%` |
+| **Cursed Tier 3** | `-35` | `-3` | `15%` |
+
+Score never drops below `0`, and snake length never drops below `3`. Pending growth is subtracted before tail segments are removed.
+
+## Themes & Procedural Audio
+
+All graphics, SFX, and background music loops are synthesized in memory with NumPy (zero external asset files). Switching themes (`T` or menu swatches) crossfades smoothly between matching music loops:
+
+| Theme | Edible Family | Music Style | Meter & Tempo |
+| --- | --- | --- | --- |
+| **Botanical** | Fruit | Lydian waltz (flute & nylon harp) | `3/4` · 96 BPM |
+| **Cyber** | Energy | Chillwave (octave bass, Juno pad, hollow lead) | `4/4` · 96 BPM |
+| **Obsidian** | Jewels | Noir jazz (walking bass, swung Rhodes, muted horn) | `4/4` swing · 66 BPM |
+| **Sakura** | Fruit | Hirajoshi koto, shakuhachi flute & wind chimes | `4/4` · 70 BPM |
+| **Arctic** | Jewels | Beatless Lydian aurora pads & celesta | Free · 56 BPM |
+| **Sunset** | Energy | Bossa nova (nylon guitar clave & vibraphone) | `4/4` · 104 BPM |
+
+Music ducks gently on the menu (`85%`) and pause/game-over screens (`48%`).

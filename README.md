@@ -2,16 +2,17 @@
 
 A 2D Snake game built with Python, [pygame-ce](https://pyga.me/), and NumPy. All graphics and sound effects are generated procedurally in code (no external image or audio assets).
 
-![Slitherin title screen](Media/Title.webp)
+![Slitherin title screen](Media/Title-v0.2.0.webp)
 
 ## Features
 
 - Smooth 60 FPS interpolated movement on a fixed grid (fair collisions, fluid visuals).
 - Input buffering (up to 3 queued turns) and a short grace window (~85 ms) before lethal collisions.
 - Combo multiplier (`x1`–`x5`) with rising chimes and visual feedback (particles, shockwaves, floating scores, brief hit-stop).
-- 5 game modes, 3 speed presets (`Chill`, `Normal`, `Fast`), and 3 themes (`Botanical`, `Cyber`, `Obsidian`).
+- 5 game modes, 3 speed presets (`Chill`, `Normal`, `Fast`), and 6 themes (`Botanical`, `Cyber`, `Obsidian`, `Sakura`, `Arctic`, `Sunset`).
 - Animated title screen with a live AI snake running at your selected mode and speed.
-- Procedural sound effects synthesized via NumPy (`pygame.mixer`).
+- Multi-tier edibles, rare penalty-free **Shrink Tonic**, and shadow **Cursed** risk-reward items with randomized spawn pacing.
+- Procedural sound effects and theme-matched seamless background music loops synthesized via NumPy (`pygame.mixer`).
 - Per-mode high scores saved to `highscores.json`.
 
 ## Game Modes
@@ -22,16 +23,26 @@ A 2D Snake game built with Python, [pygame-ce](https://pyga.me/), and NumPy. All
 | `2` | **Wrap** | Borderless edges that wrap across opposite sides. |
 | `3` | **Portals** | Two pairs of portals teleport you across the board. |
 | `4` | **Gauntlet** | Obstacles spawn as you eat (checked for reachability). |
-| `5` | **Zen** | Borderless, no game over. |
+| `5` | **Zen** | Borderless, no game over, no Cursed items. |
 
-## Pickups
+## Edibles & Pickups
 
-Timed pickups spawn alongside regular food:
-V
-- **Golden Star** — `40 × combo` points, grows by 2.
-- **Chrono** — slows movement by 38% for 6.5 s.
-- **Shield** — absorbs one fatal hit.
-- **Ghost** — pass through your own body for 5.5 s.
+Regular edibles come in 3 value tiers (`+10`, `+20`, `+35` × combo) with theme-matched shapes and randomized spawn pacing:
+
+- **Fruit** (`Botanical`, `Sakura`): Apple → Twin Cherries → Watermelon Slice
+- **Energy** (`Cyber`, `Sunset`): Pulse Orb → Hex Cell → Nova Diamond
+- **Jewels** (`Obsidian`, `Arctic`): Ruby Pentagon → Emerald Shard → Amethyst / Sapphire Octagon
+
+Timed items spawn alongside them:
+
+- **Golden Star:** `40 × combo` points, grows by 2.
+- **Chrono:** slows movement by 38% for 6.5 s.
+- **Shield:** absorbs one fatal hit or purifies a Cursed edible.
+- **Ghost:** pass through your own body for 5.5 s.
+- **Shrink Tonic:** rare potion that trims length by 3 with no point loss (`+15 × combo`).
+- **Cursed Edibles:** smoky shadow twins that deduct points, break combo, and shrink length.
+
+See [GAMEINFO.md](GAMEINFO.md) for exact spawn weights, timers, scoring formulas, shield rules, and soundtrack details.
 
 ## Controls
 
@@ -85,7 +96,7 @@ Alternatives:
 - **All platforms:** `uv run python main.py`
 - **Linux / macOS:** `./run.sh` (if needed, run `chmod +x run.sh` first)
 
-High scores are stored in `highscores.json` in the repo root (or `~/.local/share/slitherin/highscores.json` — `%USERPROFILE%\.local\share\slitherin\highscores.json` on Windows — when installed outside the repo).
+High scores are stored in `highscores.json` in the repo root (or `~/.local/share/slitherin/highscores.json` on Linux/macOS, `%USERPROFILE%\.local\share\slitherin\highscores.json` on Windows, when installed outside the repo).
 
 ## Tests
 
@@ -97,20 +108,23 @@ uv run python -m unittest discover -s tests -v
 
 ```text
 pyproject.toml        # uv config and `slitherin` entry point
+GAMEINFO.md           # Detailed game mechanics reference
 main.py               # Direct entry point
 run.sh                # Launcher script
 src/slitherin/
-  __init__.py         # Exports main()
+  __init__.py         # Exports main() and __version__
   app.py              # Main loop, state machine, input, FX routing
-  audio.py            # Procedural NumPy SFX
-  config.py           # Modes, speeds, timings, paths
+  audio.py            # Procedural NumPy SFX and music crossfader
+  config.py           # Version, modes, speeds, timings, paths
   effects.py          # Particles, shockwaves, floating text, screen shake
   engine.py           # Grid simulation, input queue, AI demo, high scores
+  music.py            # Procedural theme-matched background music loops
   renderer.py         # Snake, arena, portals, HUD, menus
   sprites.py          # Cached textures, logo, food/wall sprites, rounded corners
-  themes.py           # Botanical, Cyber, and Obsidian palettes
+  themes.py           # Botanical, Cyber, Obsidian, Sakura, Arctic, Sunset palettes
 tests/
   test_engine.py
+  test_music.py
 ```
 
 ## License

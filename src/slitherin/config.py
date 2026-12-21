@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-WINDOW_TITLE = "Slitherin — Modern 2D Snake"
+APP_VERSION = "0.2.0"
+WINDOW_TITLE = "Slitherin - Modern 2D Snake"
 DEFAULT_WIDTH = 1200
 DEFAULT_HEIGHT = 820
 MIN_WIDTH = 860
@@ -41,12 +42,16 @@ COYOTE_GRACE_SEC = 0.085  # Grace window right before lethal collision
 COMBO_WINDOW_SEC = 4.2
 MAX_COMBO = 5
 
-# Power-up durations (seconds)
+# Power-up & pacing durations (seconds)
 CHRONO_DURATION_SEC = 6.5
 CHRONO_SPEED_MULT = 0.62
 GHOST_DURATION_SEC = 5.5
 GOLDEN_LIFETIME_SEC = 9.0
 SPECIAL_LIFETIME_SEC = 10.5
+TIER3_LIFETIME_SEC = 13.0
+CURSED_LIFETIME_SEC = 10.5
+SHRINK_LIFETIME_SEC = 11.0
+MIN_SNAKE_LENGTH = 3
 
 # Persistence
 def _default_highscore_file() -> Path:
@@ -138,6 +143,23 @@ class FoodKind(str, Enum):
     CHRONO = "chrono"
     SHIELD = "shield"
     GHOST = "ghost"
+    SHRINK = "shrink"
+    CURSED = "cursed"
+
+
+# Regular edible tiers: (variant_id, base_points, growth, spawn_weight)
+REGULAR_FOOD_TIERS: tuple[tuple[str, int, int, float], ...] = (
+    ("tier1", 10, 1, 0.62),
+    ("tier2", 20, 1, 0.28),
+    ("tier3", 35, 2, 0.10),
+)
+
+# Cursed/shadow penalties: (variant_id, point_penalty, shrink_amount, spawn_weight)
+CURSED_FOOD_TIERS: tuple[tuple[str, int, int, float], ...] = (
+    ("tier1", 15, 2, 0.55),
+    ("tier2", 25, 2, 0.30),
+    ("tier3", 35, 3, 0.15),
+)
 
 
 Direction = tuple[int, int]
