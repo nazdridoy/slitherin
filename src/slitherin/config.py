@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import sys
 
-APP_VERSION = "0.2.1"
+APP_VERSION = "0.3.0"
 WINDOW_TITLE = "Slitherin - Modern 2D Snake"
 DEFAULT_WIDTH = 1200
 DEFAULT_HEIGHT = 820
@@ -47,7 +47,10 @@ MAX_COMBO = 5
 # Power-up & pacing durations (seconds)
 CHRONO_DURATION_SEC = 6.5
 CHRONO_SPEED_MULT = 0.62
+HASTE_DURATION_SEC = 5.5
+HASTE_SPEED_MULT = 1.38
 GHOST_DURATION_SEC = 5.5
+INVERT_DURATION_SEC = 4.5
 GOLDEN_LIFETIME_SEC = 9.0
 SPECIAL_LIFETIME_SEC = 10.5
 TIER3_LIFETIME_SEC = 13.0
@@ -88,6 +91,7 @@ class GameMode(str, Enum):
     PORTALS = "portals"
     WALLS = "walls"
     ZEN = "zen"
+    TAILBITE = "tailbite"
 
 
 @dataclass(frozen=True)
@@ -135,6 +139,13 @@ MODES: tuple[ModeInfo, ...] = (
         "No walls. No game over.",
         "5",
     ),
+    ModeInfo(
+        GameMode.TAILBITE,
+        "Tail Bite",
+        "TAIL BITE",
+        "Bite your tail to sever it—costs score.",
+        "6",
+    ),
 )
 
 SPEED_PRESETS: tuple[tuple[str, str], ...] = (
@@ -159,6 +170,17 @@ class FoodKind(str, Enum):
     GHOST = "ghost"
     SHRINK = "shrink"
     CURSED = "cursed"
+    BLOAT = "bloat"
+    HASTE = "haste"
+    INVERT = "invert"
+
+
+CURSED_FOOD_KINDS: tuple[FoodKind, ...] = (
+    FoodKind.CURSED,
+    FoodKind.BLOAT,
+    FoodKind.HASTE,
+    FoodKind.INVERT,
+)
 
 
 # Regular edible tiers: (variant_id, base_points, growth, spawn_weight)

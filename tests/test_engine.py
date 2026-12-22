@@ -174,9 +174,106 @@ class TestSnakeSimulation(unittest.TestCase):
         hx, hy = sim.head
         sim.foods = [
             FoodItem(pos=(hx + 1, hy), kind=FoodKind.CURSED, variant="tier1", points=15, growth=-2, lifetime=10.0),
+            FoodItem(pos=(hx + 2, hy), kind=FoodKind.BLOAT, variant="tonic", points=25, growth=3, lifetime=10.0),
             FoodItem(pos=(2, 2), kind=FoodKind.APPLE, variant="tier1", points=10, growth=1),
         ]
         self.assertEqual(sim.nearest_food_pos(), (2, 2))
+
+    def test_cursed_bloat_tonic_increases_length_and_decreases_score(self) -> None:
+        sim = SnakeSimulation(cols=16, rows=12, mode=GameMode.CLASSIC, seed=22)
+        sim.body.clear()
+        sim.body.extend([(6, 6), (5, 6), (4, 6), (3, 6), (2, 6)])
+        sim.direction = DIR_RIGHT
+        sim.score = 100
+        sim.combo = 4
+        sim.combo_timer = 3.0
+        sim.best_before_run = 90
+        sim.new_best = True
+        sim.foods = [
+            FoodItem(pos=(7, 6), kind=FoodKind.BLOAT, variant="tonic", points=25, growth=3, lifetime=10.0),
+            FoodItem(pos=(2, 2), kind=FoodKind.APPLE, variant="tier1", points=10, growth=1),
+        ]
+        # Step 1: eat Bloat Tonic -> score drops 100 -> 75 (<= 90 so new_best clears), combo -> 1, +3 pending growth
+        sim._step()
+        self.assertEqual(sim.score, 75)
+        self.assertEqual(sim.combo, 1)
+        self.assertFalse(sim.new_best)
+        self.assertEqual(len(sim.body), 6)  # +1 on step, +2 growth_pending remaining
+        self.assertEqual(sim.growth_pending, 2)
+
+        events = sim.drain_events()
+        cursed_ev = [e for e in events if e.kind == "cursed_eat"]
+        self.assertEqual(len(cursed_ev), 1)
+        self.assertEqual(cursed_ev[0].value, -25)
+        self.assertEqual(cursed_ev[0].extra, "+3")
+
+        # Advance 2 more steps -> snake finishes growing by all 3 segments (5 -> 8)
+        sim._step()
+        sim._step()
+        self.assertEqual(len(sim.body), 8)
+
+        # Shield purifies Bloat Tonic without score/combo/length penalty
+        sim.has_shield = True
+        sim.score = 80
+        sim.combo = 2
+        sim.combo_timer = 2.0
+        sim.foods.append(
+            FoodItem(pos=(10, 6), kind=FoodKind.BLOAT, variant="tonic", points=25, growth=3, lifetime=10.0)
+        )
+        sim._step()
+        self.assertFalse(sim.has_shield)
+        self.assertEqual(sim.score, 80)
+        self.assertEqual(sim.combo, 2)
+        self.assertEqual(len(sim.body), 8)
+
+    def test_cursed_haste_and_invert_powerups(self) -> None:
+        sim = SnakeSimulation(cols=16, rows=12, mode=GameMode.CLASSIC, seed=23)
+        sim.body.clear()
+        sim.body.extend([(6, 6), (5, 6), (4, 6), (3, 6), (2, 6)])
+        sim.direction = DIR_RIGHT
+        sim.score = 100
+        sim.combo = 3
+        sim.combo_timer = 3.0
+        sim.chrono_timer = 4.0
+        base_speed = sim.ticks_per_sec
+
+        # Eat HASTE: cancels SLOW, speeds up, deducts 20 pts, resets combo
+        sim.foods = [
+            FoodItem(pos=(7, 6), kind=FoodKind.HASTE, variant="chrono", points=20, growth=0, lifetime=10.0),
+            FoodItem(pos=(2, 2), kind=FoodKind.APPLE, variant="tier1", points=10, growth=1),
+        ]
+        sim._step()
+        self.assertEqual(sim.score, 80)
+        self.assertEqual(sim.combo, 1)
+        self.assertEqual(sim.chrono_timer, 0.0)
+        self.assertGreater(sim.haste_timer, 0.0)
+        self.assertGreater(sim.ticks_per_sec, base_speed)
+
+        # Eat INVERT: cancels PHASE, enables invert_timer, deducts 25 pts
+        sim.ghost_timer = 3.0
+        sim.foods.append(
+            FoodItem(pos=(8, 6), kind=FoodKind.INVERT, variant="ghost", points=25, growth=0, lifetime=10.0)
+        )
+        sim._step()
+        self.assertEqual(sim.score, 55)
+        self.assertEqual(sim.ghost_timer, 0.0)
+        self.assertGreater(sim.invert_timer, 0.0)
+
+        # Inverted controls flip UP -> DOWN and never cause an illegal 180 reversal
+        sim.queue_direction(DIR_UP)
+        self.assertEqual(list(sim.input_queue), [DIR_DOWN])
+        sim.input_queue.clear()
+        self.assertFalse(sim.queue_direction(DIR_RIGHT))  # flipped to LEFT (opposite of RIGHT)
+
+        # Helpful CHRONO clears HASTE and GHOST clears INVERT
+        sim.foods.append(FoodItem(pos=(9, 6), kind=FoodKind.CHRONO, points=20, growth=0, lifetime=10.0))
+        sim._step()
+        self.assertEqual(sim.haste_timer, 0.0)
+        self.assertGreater(sim.chrono_timer, 0.0)
+        sim.foods.append(FoodItem(pos=(10, 6), kind=FoodKind.GHOST, points=25, growth=0, lifetime=10.0))
+        sim._step()
+        self.assertEqual(sim.invert_timer, 0.0)
+        self.assertGreater(sim.ghost_timer, 0.0)
 
     def test_classic_wall_death_and_score(self) -> None:
         sim = SnakeSimulation(cols=8, rows=8, mode=GameMode.CLASSIC, is_demo=True)
@@ -188,6 +285,116 @@ class TestSnakeSimulation(unittest.TestCase):
         sim._step()
         self.assertFalse(sim.alive)
         self.assertEqual(sim.death_cause, "wall")
+
+    def test_tailbite_mode_severs_small_tail_piece_and_deducts_proportional_score(self) -> None:
+        sim = SnakeSimulation(cols=12, rows=10, mode=GameMode.TAILBITE, seed=31)
+        # 10-segment snake coiled so moving DOWN from (5, 5) hits index 8 at (5, 6)
+        sim.body.clear()
+        sim.body.extend([
+            (5, 5), (4, 5), (3, 5), (3, 6), (3, 7),
+            (4, 7), (5, 7), (6, 7), (5, 6), (6, 6),
+        ])
+        sim.direction = DIR_DOWN
+        sim.score = 200
+        sim.combo = 3
+        sim.combo_timer = 2.0
+        sim._step()
+
+        self.assertTrue(sim.alive)
+        # Index 8 hit -> kept [new_head] + body[:8] = 9 segments (10% lost)
+        self.assertEqual(len(sim.body), 9)
+        self.assertEqual(sim.head, (5, 6))
+        self.assertEqual(sim.score, 180)
+        self.assertEqual(sim.combo, 1)
+
+        events = sim.drain_events()
+        bite_events = [e for e in events if e.kind == "tail_bite"]
+        sever_events = [e for e in events if e.kind == "tail_sever"]
+        self.assertEqual(len(bite_events), 1)
+        self.assertEqual(bite_events[0].value, -20)
+        self.assertEqual(bite_events[0].extra, "-10%")
+        self.assertEqual(len(sever_events), 1)
+        self.assertEqual(sever_events[0].pos, (6, 6))
+
+    def test_tailbite_mode_severs_most_of_body_near_neck(self) -> None:
+        sim = SnakeSimulation(cols=12, rows=10, mode=GameMode.TAILBITE, seed=32)
+        # 10-segment snake coiled so moving DOWN from (5, 4) hits index 3 at (5, 5)
+        sim.body.clear()
+        sim.body.extend([
+            (5, 4), (6, 4), (6, 5), (5, 5), (4, 5),
+            (3, 5), (2, 5), (1, 5), (1, 6), (2, 6),
+        ])
+        sim.direction = DIR_DOWN
+        sim.score = 200
+        sim._step()
+
+        self.assertTrue(sim.alive)
+        # Index 3 hit -> kept [new_head] + body[:3] = 4 segments (60% lost)
+        self.assertEqual(len(sim.body), 4)
+        self.assertEqual(sim.score, 80)
+
+    def test_tailbite_mode_walls_still_lethal_and_shield_preserved_on_self_bite(self) -> None:
+        sim = SnakeSimulation(cols=10, rows=8, mode=GameMode.TAILBITE, seed=33)
+        sim.body.clear()
+        sim.body.extend([
+            (5, 4), (6, 4), (6, 5), (5, 5), (4, 5), (3, 5),
+        ])
+        sim.direction = DIR_DOWN
+        sim.has_shield = True
+        sim.score = 100
+        sim._step()
+        self.assertTrue(sim.alive)
+        self.assertTrue(sim.has_shield)
+        self.assertEqual(len(sim.body), 4)
+
+        # Wall collision without shield still kills
+        sim.has_shield = False
+        sim.body.clear()
+        sim.body.extend([(9, 3), (8, 3), (7, 3)])
+        sim.direction = DIR_RIGHT
+        sim._step()
+        self.assertFalse(sim.alive)
+        self.assertEqual(sim.death_cause, "wall")
+
+    def test_tailbite_clears_new_best_if_score_drops_below_previous_best(self) -> None:
+        sim = SnakeSimulation(cols=12, rows=10, mode=GameMode.TAILBITE, seed=34)
+        sim.best_before_run = 100
+        sim.highscores[GameMode.TAILBITE.value] = 100
+        hx, hy = sim.head
+        sim.score = 95
+        sim.foods = [FoodItem(pos=(hx + 1, hy), kind=FoodKind.APPLE)]
+        sim._step()
+        self.assertTrue(sim.new_best)
+        self.assertEqual(sim.score, 105)
+
+        # Bite 60% of body -> score drops to 42 (<= 100), so new_best clears
+        sim.body.clear()
+        sim.body.extend([
+            (5, 4), (6, 4), (6, 5), (5, 5), (4, 5),
+            (3, 5), (2, 5), (1, 5), (1, 6), (2, 6),
+        ])
+        sim.direction = DIR_DOWN
+        sim._step()
+        self.assertEqual(sim.score, 42)
+        self.assertFalse(sim.new_best)
+
+        # Dying afterwards should keep new_best False and not overwrite highscore 100
+        sim.body.clear()
+        sim.body.extend([(11, 4), (10, 4), (9, 4)])
+        sim.direction = DIR_RIGHT
+        sim._step()
+        self.assertFalse(sim.alive)
+        self.assertFalse(sim.new_best)
+        self.assertEqual(sim.highscores[GameMode.TAILBITE.value], 100)
+
+    def test_tailbite_ai_demo_runs_300_steps_safely(self) -> None:
+        sim = SnakeSimulation(mode=GameMode.TAILBITE, seed=99, is_demo=True)
+        for _ in range(300):
+            d = sim.choose_ai_direction()
+            if d is not None:
+                sim.queue_direction(d)
+            sim._step()
+            self.assertTrue(sim.alive)
 
 
 if __name__ == "__main__":

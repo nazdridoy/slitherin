@@ -15,6 +15,7 @@ from .config import (
     CHRONO_SPEED_MULT,
     COMBO_WINDOW_SEC,
     COYOTE_GRACE_SEC,
+    CURSED_FOOD_KINDS,
     CURSED_FOOD_TIERS,
     CURSED_LIFETIME_SEC,
     DIR_DOWN,
@@ -29,7 +30,10 @@ from .config import (
     GRID_ROWS,
     GridPos,
     Direction,
+    HASTE_DURATION_SEC,
+    HASTE_SPEED_MULT,
     HIGHSCORE_FILE,
+    INVERT_DURATION_SEC,
     MAX_COMBO,
     MAX_INPUT_QUEUE,
     MAX_SPEED_BONUS,
@@ -171,7 +175,9 @@ class SnakeSimulation:
         self.combo_timer = 0.0
         self.has_shield = False
         self.chrono_timer = 0.0
+        self.haste_timer = 0.0
         self.ghost_timer = 0.0
+        self.invert_timer = 0.0
 
         self.tick_accum = 0.0
         self.coyote_timer = 0.0
@@ -233,7 +239,9 @@ class SnakeSimulation:
         self.combo_timer = 0.0
         self.has_shield = False
         self.chrono_timer = 0.0
+        self.haste_timer = 0.0
         self.ghost_timer = 0.0
+        self.invert_timer = 0.0
 
         self.tick_accum = 0.0
         self.coyote_timer = 0.0
@@ -294,6 +302,8 @@ class SnakeSimulation:
         speed = base + ramp
         if self.chrono_timer > 0:
             speed *= CHRONO_SPEED_MULT
+        if self.haste_timer > 0:
+            speed *= HASTE_SPEED_MULT
         return max(3.5, speed)
 
     @property
@@ -321,6 +331,8 @@ class SnakeSimulation:
         """Buffer up to MAX_INPUT_QUEUE legal turns so fast inputs never drop."""
         if not self.alive:
             return False
+        if self.invert_timer > 0:
+            d = (-d[0], -d[1])
         ref_dir = self.input_queue[-1] if self.input_queue else self.direction
         if d == ref_dir or is_opposite(d, ref_dir):
             return False
@@ -369,7 +381,7 @@ class SnakeSimulation:
             return True
         if pos in self.walls:
             return True
-        if check_self and self.ghost_timer <= 0:
+        if check_self and self.mode != GameMode.TAILBITE and self.ghost_timer <= 0:
             if pos in self._body_collision_set():
                 return True
         return False
@@ -387,8 +399,14 @@ class SnakeSimulation:
         if self.chrono_timer > 0:
             self.chrono_timer = max(0.0, self.chrono_timer - dt)
 
+        if self.haste_timer > 0:
+            self.haste_timer = max(0.0, self.haste_timer - dt)
+
         if self.ghost_timer > 0:
             self.ghost_timer = max(0.0, self.ghost_timer - dt)
+
+        if self.invert_timer > 0:
+            self.invert_timer = max(0.0, self.invert_timer - dt)
 
         if self.combo_timer > 0:
             self.combo_timer = max(0.0, self.combo_timer - dt)
@@ -421,7 +439,9 @@ class SnakeSimulation:
         if self.alive and not self.is_demo:
             self.special_spawn_timer -= dt
             if self.special_spawn_timer <= 0:
-                has_special = any(f.kind not in (FoodKind.APPLE, FoodKind.CURSED) for f in self.foods)
+                has_special = any(
+                    f.kind != FoodKind.APPLE and f.kind not in CURSED_FOOD_KINDS for f in self.foods
+                )
                 if not has_special:
                     self._spawn_special_food()
                 self.special_spawn_timer = self.rng.uniform(8.5, 14.5)
@@ -430,7 +450,7 @@ class SnakeSimulation:
             if self.mode != GameMode.ZEN and len(self.body) >= 5:
                 self.cursed_spawn_timer -= dt
                 if self.cursed_spawn_timer <= 0:
-                    has_cursed = any(f.kind == FoodKind.CURSED for f in self.foods)
+                    has_cursed = any(f.kind in CURSED_FOOD_KINDS for f in self.foods)
                     if not has_cursed:
                         self._spawn_cursed_food()
                     self.cursed_spawn_timer = self.rng.uniform(11.0, 18.0)
@@ -512,11 +532,8 @@ class SnakeSimulation:
         # Check collisions
         lethal_wall = (not self.wraps and self._is_out_of_bounds(next_pos))
         lethal_block = next_pos in self.walls
-        lethal_self = (
-            self.mode != GameMode.ZEN
-            and self.ghost_timer <= 0
-            and next_pos in self._body_collision_set()
-        )
+        self_hit = self.ghost_timer <= 0 and next_pos in self._body_collision_set()
+        lethal_self = self.mode not in (GameMode.ZEN, GameMode.TAILBITE) and self_hit
 
         if self.mode != GameMode.ZEN and (lethal_wall or lethal_block or lethal_self):
             if self.has_shield and not lethal_wall:
@@ -536,6 +553,7 @@ class SnakeSimulation:
                 if safe_turn is not None:
                     self.direction = safe_turn
                     next_pos = self._peek_next_pos(safe_turn)
+                    self_hit = self.ghost_timer <= 0 and next_pos in self._body_collision_set()
                     self.events.append(SimEvent("shield_break", pos=self.body[0]))
                 else:
                     self._die("wall")
@@ -544,6 +562,45 @@ class SnakeSimulation:
                 cause = "wall" if lethal_wall else ("obstacle" if lethal_block else "self")
                 self._die(cause)
                 return
+
+        # Tail Bite mode: biting your own body severs the tail from that point & deducts score
+        if self.mode == GameMode.TAILBITE and self_hit:
+            pre_len = len(self.body)
+            body_list = list(self.body)
+            bite_idx = body_list.index(next_pos)
+            keep_prefix = max(MIN_SNAKE_LENGTH - 1, bite_idx)
+            severed_positions = body_list[keep_prefix + 1 :]
+            new_body = [next_pos] + body_list[:keep_prefix]
+            if len(new_body) >= pre_len and len(new_body) > MIN_SNAKE_LENGTH:
+                severed_positions = [new_body.pop()] + severed_positions
+
+            lost_segments = len(severed_positions)
+            pct_eaten = lost_segments / pre_len if pre_len > 0 else 0.0
+            deduction = max(1, round(self.score * pct_eaten)) if (self.score > 0 and lost_segments > 0) else 0
+            self.score = max(0, self.score - deduction)
+            if self.score <= self.best_before_run:
+                self.new_best = False
+            self.combo = 1
+            self.combo_timer = 0.0
+            self.growth_pending = 0
+            self.grew_last_tick = True
+
+            self.body = deque(new_body)
+            max_dist = len(self.body) + 1.0
+            self.swallow_waves = [w for w in self.swallow_waves if w.dist < max_dist]
+
+            pct_int = max(1, int(round(pct_eaten * 100))) if lost_segments > 0 else 0
+            self.events.append(
+                SimEvent(
+                    "tail_bite",
+                    pos=next_pos,
+                    value=-deduction,
+                    extra=f"-{pct_int}%",
+                )
+            )
+            for seg_pos in severed_positions:
+                self.events.append(SimEvent("tail_sever", pos=seg_pos))
+            return
 
         # Portal teleport check
         if self.portal_cooldown > 0:
@@ -642,8 +699,8 @@ class SnakeSimulation:
     def _handle_eat(self, food: FoodItem) -> None:
         self.last_eat_age = 0.0
 
-        # Shadow/cursed edibles deduct points, break combo, and shrink the snake
-        if food.kind == FoodKind.CURSED:
+        # Shadow/cursed items deduct points and break combo (CURSED shrinks; BLOAT expands; HASTE/INVERT debuff)
+        if food.kind in CURSED_FOOD_KINDS:
             if self.has_shield:
                 self.has_shield = False
                 self.shield_flash_timer = 0.65
@@ -651,9 +708,26 @@ class SnakeSimulation:
                 return
             actual_loss = min(self.score, food.points)
             self.score = max(0, self.score - food.points)
+            if self.score <= self.best_before_run:
+                self.new_best = False
             self.combo = 1
             self.combo_timer = 0.0
-            removed = self._shrink_snake(abs(food.growth))
+            if food.kind == FoodKind.BLOAT:
+                added = max(1, food.growth)
+                self.growth_pending += added
+                self.swallow_waves.append(SwallowWave(dist=0.0, strength=1.22))
+                len_extra = f"+{added}"
+            elif food.kind == FoodKind.HASTE:
+                self.chrono_timer = 0.0
+                self.haste_timer = HASTE_DURATION_SEC
+                len_extra = "HASTE!"
+            elif food.kind == FoodKind.INVERT:
+                self.ghost_timer = 0.0
+                self.invert_timer = INVERT_DURATION_SEC
+                len_extra = "INVERT!"
+            else:
+                removed = self._shrink_snake(abs(food.growth))
+                len_extra = f"-{removed}" if removed > 0 else ""
             self.events.append(
                 SimEvent(
                     "cursed_eat",
@@ -662,7 +736,7 @@ class SnakeSimulation:
                     combo=1,
                     food_kind=food.kind,
                     variant=food.variant,
-                    extra=f"-{removed}" if removed > 0 else "",
+                    extra=len_extra,
                 )
             )
             return
@@ -743,6 +817,7 @@ class SnakeSimulation:
         elif food.kind == FoodKind.CHRONO:
             pts = 20 * self.combo
             self.score += pts
+            self.haste_timer = 0.0
             self.chrono_timer = CHRONO_DURATION_SEC
             self.events.append(
                 SimEvent("powerup", pos=food.pos, value=pts, combo=self.combo, food_kind=food.kind, extra="SLOW")
@@ -759,6 +834,7 @@ class SnakeSimulation:
         elif food.kind == FoodKind.GHOST:
             pts = 25 * self.combo
             self.score += pts
+            self.invert_timer = 0.0
             self.ghost_timer = GHOST_DURATION_SEC
             self.events.append(
                 SimEvent("powerup", pos=food.pos, value=pts, combo=self.combo, food_kind=food.kind, extra="PHASE")
@@ -782,6 +858,7 @@ class SnakeSimulation:
             # Auto-reset demo seamlessly
             self.reset(mode=self.mode)
             return
+        self.new_best = self.score > self.best_before_run
         if self.score > self.highscores.get(self.mode.value, 0):
             self.highscores[self.mode.value] = self.score
             save_highscores(self.highscores)
@@ -875,6 +952,47 @@ class SnakeSimulation:
         if not candidates:
             return False
         pos = self.rng.choice(candidates)
+        lifetime = self.rng.uniform(CURSED_LIFETIME_SEC - 1.2, CURSED_LIFETIME_SEC + 1.5)
+        kind_roll = self.rng.random()
+        if kind_roll < 0.18:
+            self.foods.append(
+                FoodItem(
+                    pos=pos,
+                    kind=FoodKind.BLOAT,
+                    age=0.0,
+                    lifetime=lifetime,
+                    variant="tonic",
+                    points=25,
+                    growth=3,
+                )
+            )
+            return True
+        if kind_roll < 0.33:
+            self.foods.append(
+                FoodItem(
+                    pos=pos,
+                    kind=FoodKind.HASTE,
+                    age=0.0,
+                    lifetime=lifetime,
+                    variant="chrono",
+                    points=20,
+                    growth=0,
+                )
+            )
+            return True
+        if kind_roll < 0.48:
+            self.foods.append(
+                FoodItem(
+                    pos=pos,
+                    kind=FoodKind.INVERT,
+                    age=0.0,
+                    lifetime=lifetime,
+                    variant="ghost",
+                    points=25,
+                    growth=0,
+                )
+            )
+            return True
         total_w = sum(w for _, _, _, w in CURSED_FOOD_TIERS)
         roll = self.rng.random() * total_w
         chosen = CURSED_FOOD_TIERS[0]
@@ -885,7 +1003,6 @@ class SnakeSimulation:
                 chosen = item
                 break
         variant, penalty, shrink_amt, _ = chosen
-        lifetime = self.rng.uniform(CURSED_LIFETIME_SEC - 1.2, CURSED_LIFETIME_SEC + 1.5)
         self.foods.append(
             FoodItem(
                 pos=pos,
@@ -966,7 +1083,7 @@ class SnakeSimulation:
             self.walls.pop(p, None)
 
     def _food_reachable(self) -> bool:
-        safe_foods = [f for f in self.foods if f.kind != FoodKind.CURSED]
+        safe_foods = [f for f in self.foods if f.kind not in CURSED_FOOD_KINDS]
         if not safe_foods:
             return True
         target = safe_foods[0].pos
@@ -1013,7 +1130,7 @@ class SnakeSimulation:
         return len(seen)
 
     def nearest_food_pos(self) -> GridPos | None:
-        safe_foods = [f for f in self.foods if f.kind != FoodKind.CURSED]
+        safe_foods = [f for f in self.foods if f.kind not in CURSED_FOOD_KINDS]
         if not safe_foods:
             return None
         hx, hy = self.body[0]

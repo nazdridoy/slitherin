@@ -1,13 +1,13 @@
 # Slitherin: Game Mechanics
 
-Reference guide for gameplay rules, scoring, items, spawn pacing, and presets in **Slitherin v0.2.1**.
+Reference guide for gameplay rules, scoring, items, spawn pacing, and presets in **Slitherin v0.3.0**.
 
 ## Grid & Movement
 
 - **Arena size:** `22 × 16` tiles (fixed grid logic with 60 FPS interpolated visuals).
 - **Starting length:** `4` segments; **minimum length:** `3` segments (never shrinks below `3`).
 - **Input buffering:** up to `3` directional inputs can be queued ahead of the next tick. Direct 180° reversals are rejected.
-- **Coyote grace:** `85 ms` window before a lethal wall, obstacle, or self-collision resolves, allowing last-moment turns (disabled when holding a Shield or in Zen).
+- **Coyote grace:** `85 ms` window before a lethal wall, obstacle, or self-collision resolves, allowing last-moment turns (disabled when holding a Shield, in Zen, or for self-collisions in Tail Bite).
 
 ## Game Modes
 
@@ -18,8 +18,15 @@ Reference guide for gameplay rules, scoring, items, spawn pacing, and presets in
 | `3` | **Portals** | Solid walls | 2 portal pairs | Yes | Teleport pairs spawn at least `8` tiles apart (Manhattan distance). |
 | `4` | **Gauntlet** | Solid walls | Growing walls | Yes | Spawns a wall every `2` regular edibles eaten (capped at 20% of tiles; checked for food reachability). |
 | `5` | **Zen** | Loops across edges | None | No | Up to `4` regular edibles on screen; gentle speed ramp; no Cursed spawns. |
+| `6` | **Tail Bite** | Solid walls | None | Yes (walls) | Biting your own body cuts off the tail at the bite point and deducts score proportionally. |
 
 High scores are tracked independently per mode.
+
+### Tail Bite Rules
+
+- **Non-lethal self-collision:** running into your own body (when not phased by **Ghost**) severs the tail from the bite point onward rather than ending the run, keeping at least `3` segments.
+- **Proportional score penalty:** `round(score × (segments_lost / length_before_bite))` points are deducted (minimum `1` when `score > 0`, clamped at `0`), and active combo resets to `x1`.
+- **Wall & Shield behavior:** arena walls remain lethal; holding a **Shield** still saves you from walls without being wasted on self-bites.
 
 ## Speed Presets & Ramp
 
@@ -73,22 +80,25 @@ At most `1` helpful special pickup is active at a time, spawning every `8.5–14
 - **Self-collision:** consumes Shield and grants `1.4 s` of Ghost phase to escape your coil.
 - **Cursed edible:** consumes Shield and purifies the item (`PURIFIED`) with no point, combo, or length penalty.
 
-## Shadow / Cursed Edibles
+## Shadow / Cursed Items
 
-Corrupted, trembling violet twins of any regular edible tier, marked with a magenta outline, glowing crack, and countdown ring.
+Alluring yet corrupted trembling twins of regular edibles, **Shrink Tonic**, **Chrono**, and **Ghost**, marked with a crimson/violet fissure, countdown ring, and soft rising shadow-smoke wisps.
 
 - **Availability:** non-Zen modes only, once snake length is `≥ 5`.
-- **Spawn rules:** at most `1` active at a time; spawns every `11.0–18.0 s` (jittered), always at least `3` tiles from the snake head (Manhattan distance).
+- **Spawn rules:** at most `1` active at a time; spawns every `11.0–18.0 s` (jittered), always at least `3` tiles from the snake head (Manhattan distance). Rolls between **Cursed Bloat Tonic** (`18%`), **Cursed Haste** (`15%`), **Cursed Invert** (`15%`), and a **Cursed Edible** (`52%`).
 - **Lifetime:** `9.3–12.0 s`.
 - **Ignored by:** obstacle reachability checks and the menu AI snake.
 
-| Tier | Point Penalty | Length Change | Spawn Weight |
+| Item / Tier | Point Penalty | Effect | Spawn Weight |
 | --- | --- | --- | --- |
-| **Cursed Tier 1** | `-15` | `-2` | `55%` |
-| **Cursed Tier 2** | `-25` | `-2` | `30%` |
-| **Cursed Tier 3** | `-35` | `-3` | `15%` |
+| **Cursed Bloat Tonic** | `-25` | `+3` length (opposite of Shrink Tonic) | `18%` of cursed spawns |
+| **Cursed Haste** | `-20` | `1.38×` speed for `5.5 s`; cancels **Slow** | `15%` of cursed spawns |
+| **Cursed Invert** | `-25` | Flips directional inputs for `4.5 s`; cancels **Phase** (cannot trigger 180° self-reversals) | `15%` of cursed spawns |
+| **Cursed Tier 1** | `-15` | `-2` length | `55%` of cursed edibles |
+| **Cursed Tier 2** | `-25` | `-2` length | `30%` of cursed edibles |
+| **Cursed Tier 3** | `-35` | `-3` length | `15%` of cursed edibles |
 
-Score never drops below `0`, and snake length never drops below `3`. Pending growth is subtracted before tail segments are removed.
+Score never drops below `0`, and snake length never drops below `3`. Eating any cursed item resets combo to `x1` (and clears `new_best` if score drops to or below your previous best). Eating **Chrono** clears **Haste**, and eating **Ghost** clears **Invert**. Holding a **Shield** purifies any cursed item (`PURIFIED`) with no penalty.
 
 ## Themes & Procedural Audio
 

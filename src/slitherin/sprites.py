@@ -1360,19 +1360,22 @@ def make_food_sprite(kind: FoodKind, tile_size: int, theme: Theme) -> pygame.Sur
         pygame.draw.circle(hi, theme.golden_highlight, (int(cx - r * 0.16), int(cy - r * 0.16)), int(r * 0.28))
         pygame.draw.polygon(hi, (255, 250, 220), pts, width=max(2, scale))
 
-    elif kind == FoodKind.CHRONO:
-        # Cool frosted clock / dewberry
-        col = theme.chrono_color
-        dark = _lerp_color(col, (16, 48, 92), 0.55)
+    elif kind in (FoodKind.CHRONO, FoodKind.HASTE):
+        is_haste = kind == FoodKind.HASTE
+        col = _lerp_color(theme.chrono_color, (232, 62, 108), 0.58) if is_haste else theme.chrono_color
+        dark = _lerp_color(col, (48, 14, 58) if is_haste else (16, 48, 92), 0.55)
+        face = (248, 224, 240) if is_haste else (232, 248, 255)
         pygame.draw.ellipse(hi, (0, 0, 0, 65), (cx - r * 0.72, cy + r * 0.65, r * 1.44, r * 0.46))
         pygame.draw.circle(hi, dark, (int(cx), int(cy)), int(r * 0.96))
         pygame.draw.circle(hi, col, (int(cx), int(cy)), int(r * 0.80))
-        pygame.draw.circle(hi, (232, 248, 255), (int(cx), int(cy)), int(r * 0.56))
+        pygame.draw.circle(hi, face, (int(cx), int(cy)), int(r * 0.56))
         # Crisp clock hands
         w = max(4, int(scale * 2.2))
         pygame.draw.line(hi, dark, (cx, cy), (cx, cy - r * 0.40), w)
         pygame.draw.line(hi, dark, (cx, cy), (cx + r * 0.30, cy + r * 0.12), w)
         pygame.draw.circle(hi, dark, (int(cx), int(cy)), max(3, int(r * 0.11)))
+        if is_haste:
+            _draw_cursed_crack(hi, cx, cy, r, scale)
 
     elif kind == FoodKind.SHIELD:
         col = theme.shield_color
@@ -1394,9 +1397,10 @@ def make_food_sprite(kind: FoodKind, tile_size: int, theme: Theme) -> pygame.Sur
         pygame.draw.polygon(hi, _lerp_color(col, (255, 255, 255), 0.46), sheen)
         pygame.draw.polygon(hi, (240, 252, 255), shield_pts, width=max(3, int(scale * 1.4)))
 
-    elif kind == FoodKind.GHOST:
-        col = theme.ghost_tint
-        dark = _lerp_color(col, (48, 36, 92), 0.45)
+    elif kind in (FoodKind.GHOST, FoodKind.INVERT):
+        is_invert = kind == FoodKind.INVERT
+        col = _lerp_color(theme.ghost_tint, (192, 92, 232), 0.48) if is_invert else theme.ghost_tint
+        dark = _lerp_color(col, (48, 18, 66) if is_invert else (48, 36, 92), 0.52)
         pygame.draw.ellipse(hi, (0, 0, 0, 52), (cx - r * 0.65, cy + r * 0.74, r * 1.3, r * 0.4))
         # Cute stylized phantom silhouette
         pygame.draw.circle(hi, col, (int(cx), int(cy - r * 0.16)), int(r * 0.76))
@@ -1406,40 +1410,46 @@ def make_food_sprite(kind: FoodKind, tile_size: int, theme: Theme) -> pygame.Sur
         for i in range(3):
             wx = cx - r * 0.50 + i * r * 0.50
             pygame.draw.circle(hi, col, (int(wx), int(cy + r * 0.68)), int(r * 0.26))
-        # Cute glowing dark eyes
+        # Eyes (crimson glint for cursed Invert phantom)
         er = int(r * 0.16)
-        pygame.draw.circle(hi, dark, (int(cx - r * 0.28), int(cy - r * 0.18)), er)
-        pygame.draw.circle(hi, dark, (int(cx + r * 0.28), int(cy - r * 0.18)), er)
+        eye_col = (196, 28, 92) if is_invert else dark
+        pygame.draw.circle(hi, eye_col, (int(cx - r * 0.28), int(cy - r * 0.18)), er)
+        pygame.draw.circle(hi, eye_col, (int(cx + r * 0.28), int(cy - r * 0.18)), er)
         pygame.draw.circle(hi, (255, 255, 255), (int(cx - r * 0.32), int(cy - r * 0.23)), max(2, er // 2))
         pygame.draw.circle(hi, (255, 255, 255), (int(cx + r * 0.24), int(cy - r * 0.23)), max(2, er // 2))
+        if is_invert:
+            _draw_cursed_crack(hi, cx, cy + r * 0.08, r, scale)
 
     elif kind == FoodKind.SHRINK:
-        # Rare purifying trim potion: luminous mint/seafoam crystal vial with downward trim chevron
-        mint = (82, 242, 198)
-        deep = (18, 96, 86)
-        glass = (224, 255, 246)
-        cork = (196, 148, 96)
-        pygame.draw.ellipse(hi, (0, 0, 0, 62), (cx - r * 0.68, cy + r * 0.72, r * 1.36, r * 0.42))
-        # Bottle neck & cork stopper
-        pygame.draw.rect(hi, cork, (cx - r * 0.26, cy - r * 1.06, r * 0.52, r * 0.32), border_radius=int(r * 0.10))
-        pygame.draw.rect(hi, glass, (cx - r * 0.30, cy - r * 0.78, r * 0.60, r * 0.34), border_radius=int(r * 0.08))
-        pygame.draw.rect(hi, deep, (cx - r * 0.34, cy - r * 0.76, r * 0.68, r * 0.14), border_radius=int(r * 0.06))
-        # Round glass bulb
-        bulb_cy = cy + r * 0.20
-        bulb_r = r * 0.80
-        pygame.draw.circle(hi, deep, (int(cx), int(bulb_cy)), int(bulb_r * 1.08))
-        pygame.draw.circle(hi, mint, (int(cx), int(bulb_cy)), int(bulb_r * 0.92))
-        pygame.draw.circle(hi, (176, 255, 232), (int(cx - r * 0.22), int(bulb_cy - r * 0.20)), int(bulb_r * 0.36))
-        pygame.draw.circle(hi, (255, 255, 255), (int(cx - r * 0.28), int(bulb_cy - r * 0.26)), max(2, int(bulb_r * 0.16)))
-        # Crisp double downward chevron signifying "shrink"
-        cw = max(4, int(scale * 2.0))
-        for dy in (-0.06, 0.26):
-            yy = bulb_cy + r * dy
-            pygame.draw.lines(
-                hi, deep, False,
-                [(cx - r * 0.30, yy - r * 0.14), (cx, yy + r * 0.14), (cx + r * 0.30, yy - r * 0.14)],
-                width=cw,
-            )
+        _draw_tonic_vial(
+            hi,
+            cx,
+            cy,
+            r,
+            scale,
+            liquid=(82, 242, 198),
+            deep=(18, 96, 86),
+            glass=(224, 255, 246),
+            cork=(196, 148, 96),
+            highlight=(176, 255, 232),
+            chevron_up=False,
+        )
+
+    elif kind == FoodKind.BLOAT:
+        _draw_tonic_vial(
+            hi,
+            cx,
+            cy,
+            r,
+            scale,
+            liquid=(86, 206, 196),
+            deep=(46, 16, 66),
+            glass=(228, 206, 248),
+            cork=(112, 68, 126),
+            highlight=(208, 148, 255),
+            chevron_up=True,
+            cursed_crack=True,
+        )
 
     elif kind == FoodKind.CURSED:
         return make_cursed_food_sprite("tier1", tile_size, theme)
@@ -1447,54 +1457,112 @@ def make_food_sprite(kind: FoodKind, tile_size: int, theme: Theme) -> pygame.Sur
     return _supersample_done(hi, size)
 
 
+def _draw_tonic_vial(
+    hi: pygame.Surface,
+    cx: float,
+    cy: float,
+    r: float,
+    scale: int,
+    *,
+    liquid: Color,
+    deep: Color,
+    glass: Color,
+    cork: Color,
+    highlight: Color,
+    chevron_up: bool,
+    cursed_crack: bool = False,
+) -> None:
+    """Draw a supersampled potion vial with directional trim/bloat chevrons."""
+    pygame.draw.ellipse(hi, (0, 0, 0, 62), (cx - r * 0.68, cy + r * 0.72, r * 1.36, r * 0.42))
+    pygame.draw.rect(hi, cork, (cx - r * 0.26, cy - r * 1.06, r * 0.52, r * 0.32), border_radius=int(r * 0.10))
+    pygame.draw.rect(hi, glass, (cx - r * 0.30, cy - r * 0.78, r * 0.60, r * 0.34), border_radius=int(r * 0.08))
+    pygame.draw.rect(hi, deep, (cx - r * 0.34, cy - r * 0.76, r * 0.68, r * 0.14), border_radius=int(r * 0.06))
+    bulb_cy = cy + r * 0.20
+    bulb_r = r * 0.80
+    pygame.draw.circle(hi, deep, (int(cx), int(bulb_cy)), int(bulb_r * 1.08))
+    pygame.draw.circle(hi, liquid, (int(cx), int(bulb_cy)), int(bulb_r * 0.92))
+    pygame.draw.circle(hi, highlight, (int(cx - r * 0.22), int(bulb_cy - r * 0.20)), int(bulb_r * 0.36))
+    pygame.draw.circle(hi, (255, 255, 255), (int(cx - r * 0.28), int(bulb_cy - r * 0.26)), max(2, int(bulb_r * 0.16)))
+    cw = max(4, int(scale * 2.0))
+    tip_dir = -1.0 if chevron_up else 1.0
+    for dy in (-0.06, 0.26):
+        yy = bulb_cy + r * dy
+        pygame.draw.lines(
+            hi,
+            deep,
+            False,
+            [
+                (cx - r * 0.30, yy - tip_dir * r * 0.14),
+                (cx, yy + tip_dir * r * 0.14),
+                (cx + r * 0.30, yy - tip_dir * r * 0.14),
+            ],
+            width=cw,
+        )
+    if cursed_crack:
+        _draw_cursed_crack(hi, cx, bulb_cy, r, scale)
+
+
+def _draw_cursed_crack(hi: pygame.Surface, cx: float, cy: float, r: float, scale: int) -> None:
+    """Draw a crisp 4x-supersampled dark-obsidian fracture with a glowing crimson vein."""
+    crack = [
+        (cx + r * 0.56, cy - r * 0.42),
+        (cx + r * 0.24, cy - r * 0.12),
+        (cx + r * 0.42, cy + r * 0.10),
+        (cx + r * 0.14, cy + r * 0.46),
+    ]
+    spur = [(cx + r * 0.24, cy - r * 0.12), (cx + r * 0.04, cy - r * 0.22)]
+    pygame.draw.lines(hi, (28, 8, 36, 225), False, crack, width=max(4, int(scale * 1.4)))
+    pygame.draw.lines(hi, (28, 8, 36, 210), False, spur, width=max(3, int(scale * 1.0)))
+    pygame.draw.lines(hi, (242, 48, 128, 225), False, crack, width=max(2, int(scale * 0.65)))
+
+
 def make_cursed_food_sprite(variant: str, tile_size: int, theme: Theme) -> pygame.Surface:
-    """Create a dark smoky shadow/cursed twin of any regular edible variant."""
+    """Create a glossy, alluring yet unmistakably cursed twin of any regular edible variant."""
     base = make_regular_food_sprite(variant, tile_size, theme).copy().convert_alpha()
     w, h = base.get_size()
     rgb = pygame.surfarray.pixels3d(base)
-    alpha = pygame.surfarray.pixels_alpha(base)
 
-    # Desaturate & shift into deep smoky obsidian-indigo with subtle violet core
-    lum = (0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]).astype(np.float32)
-    shadow_r = np.clip(lum * 0.34 + 28.0, 0, 255)
-    shadow_g = np.clip(lum * 0.14 + 8.0, 0, 255)
-    shadow_b = np.clip(lum * 0.44 + 44.0, 0, 255)
-    rgb[:, :, 0] = shadow_r.astype(np.uint8)
-    rgb[:, :, 1] = shadow_g.astype(np.uint8)
-    rgb[:, :, 2] = shadow_b.astype(np.uint8)
+    # Preserve silky anti-aliased edges and bright specular sparkle while shifting
+    # midtones into alluring, forbidden dark-berry/violet-tainted hues.
+    orig_r = rgb[:, :, 0].astype(np.float32)
+    orig_g = rgb[:, :, 1].astype(np.float32)
+    orig_b = rgb[:, :, 2].astype(np.float32)
+    lum = 0.299 * orig_r + 0.587 * orig_g + 0.114 * orig_b
 
-    # Build a crisp crimson-violet cursed outline around the silhouette
-    mask_f = (alpha > 90).astype(np.float32)
-    pad = np.pad(mask_f, 1, mode="constant")
-    dil = (
-        pad[1:-1, 1:-1] + pad[:-2, 1:-1] + pad[2:, 1:-1]
-        + pad[1:-1, :-2] + pad[1:-1, 2:]
-        + pad[:-2, :-2] + pad[:-2, 2:] + pad[2:, :-2] + pad[2:, 2:]
-    )
-    edge = (dil > 0) & (mask_f < 0.5)
-    del rgb, alpha
+    taint_r = np.clip(orig_r * 0.66 + 26.0, 0, 255)
+    taint_g = np.clip(orig_g * 0.36 + 4.0, 0, 255)
+    taint_b = np.clip(orig_b * 0.78 + 52.0, 0, 255)
 
-    out = base.copy()
-    o_rgb = pygame.surfarray.pixels3d(out)
-    o_alpha = pygame.surfarray.pixels_alpha(out)
-    o_rgb[edge, 0] = 228
-    o_rgb[edge, 1] = 48
-    o_rgb[edge, 2] = 148
-    o_alpha[edge] = 225
-    del o_rgb, o_alpha
+    keep = np.where(lum > 190.0, 0.88, 0.46).astype(np.float32)
+    rgb[:, :, 0] = np.clip(orig_r * keep + taint_r * (1.0 - keep), 0, 255).astype(np.uint8)
+    rgb[:, :, 1] = np.clip(orig_g * keep + taint_g * (1.0 - keep), 0, 255).astype(np.uint8)
+    rgb[:, :, 2] = np.clip(orig_b * keep + taint_b * (1.0 - keep), 0, 255).astype(np.uint8)
+    del rgb
 
-    # Crisp glowing crimson fissure across the center so it reads as corrupted immediately
-    cx, cy = w * 0.5, h * 0.5
-    s = min(w, h) * 0.22
+    # Overlay a 4x-supersampled forked dark-obsidian + crimson fissure (zero jagged pixels!)
+    scale = 4
+    hi = pygame.Surface((w * scale, h * scale), pygame.SRCALPHA)
+    cx, cy = w * scale * 0.54, h * scale * 0.54
+    s = min(w, h) * scale * 0.21
     crack = [
-        (cx - s * 0.72, cy - s * 0.58),
-        (cx - s * 0.10, cy - s * 0.12),
-        (cx + s * 0.16, cy + s * 0.08),
-        (cx + s * 0.68, cy + s * 0.56),
+        (cx - s * 0.68, cy - s * 0.44),
+        (cx - s * 0.12, cy - s * 0.06),
+        (cx + s * 0.16, cy + s * 0.12),
+        (cx + s * 0.62, cy + s * 0.56),
     ]
-    pygame.draw.lines(out, (255, 72, 148, 225), False, crack, width=max(2, int(tile_size * 0.06)))
-    pygame.draw.line(out, (255, 192, 222, 200), crack[1], crack[2], width=max(1, int(tile_size * 0.03)))
-    return out
+    spur = [(cx - s * 0.12, cy - s * 0.06), (cx - s * 0.42, cy + s * 0.22)]
+    pygame.draw.lines(hi, (24, 6, 32, 230), False, crack, width=max(5, int(scale * 1.45)))
+    pygame.draw.lines(hi, (24, 6, 32, 210), False, spur, width=max(4, int(scale * 1.05)))
+    pygame.draw.lines(hi, (244, 46, 126, 230), False, crack, width=max(2, int(scale * 0.68)))
+    pygame.draw.lines(hi, (244, 46, 126, 200), False, spur, width=max(2, int(scale * 0.50)))
+    crack_1x = pygame.transform.smoothscale(hi, (w, h))
+    # Mask the fissure cleanly to the sprite's opaque body so it never spills outside
+    mask = pygame.surfarray.pixels_alpha(base).copy()
+    c_alpha = pygame.surfarray.pixels_alpha(crack_1x)
+    c_alpha[:] = ((c_alpha.astype(np.float32) * (mask.astype(np.float32) / 255.0))).astype(np.uint8)
+    del c_alpha
+    base.blit(crack_1x, (0, 0))
+    return base
 
 
 def make_wall_sprite(tile_size: int, theme: Theme) -> pygame.Surface:
@@ -1611,7 +1679,10 @@ class SpriteCache:
             FoodKind.SHIELD: make_radial_glow(glow_sz, theme.shield_color, 110, 2.2),
             FoodKind.GHOST: make_radial_glow(glow_sz, theme.ghost_tint, 105, 2.2),
             FoodKind.SHRINK: make_radial_glow(glow_sz, (82, 242, 198), 118, 2.1),
-            FoodKind.CURSED: make_radial_glow(glow_sz, (196, 36, 128), 124, 2.0),
+            FoodKind.CURSED: make_radial_glow(glow_sz, (224, 64, 148), 114, 2.0),
+            FoodKind.BLOAT: make_radial_glow(glow_sz, (168, 96, 232), 116, 2.0),
+            FoodKind.HASTE: make_radial_glow(glow_sz, (244, 78, 108), 114, 2.0),
+            FoodKind.INVERT: make_radial_glow(glow_sz, (192, 82, 238), 114, 2.0),
         }
         self.cursed_glow = self.glows[FoodKind.CURSED]
         if theme.food_shape == "apple":

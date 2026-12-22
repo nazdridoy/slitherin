@@ -13,11 +13,14 @@ from .config import (
     ARENA_MARGIN_X,
     AppState,
     CHRONO_DURATION_SEC,
+    CURSED_FOOD_KINDS,
     FoodKind,
     GHOST_DURATION_SEC,
     GameMode,
     GridPos,
+    HASTE_DURATION_SEC,
     HUD_HEIGHT,
+    INVERT_DURATION_SEC,
     MODES,
     SPEED_PRESETS,
 )
@@ -526,6 +529,50 @@ class GameRenderer:
             else:
                 surf.blit(wall_spr, (wb.pos[0] * ts, wb.pos[1] * ts))
 
+    def _draw_smooth_arc(
+        self,
+        surf: pygame.Surface,
+        cx: float,
+        cy: float,
+        radius: float,
+        ratio: float,
+        color: Color,
+        width: float,
+    ) -> None:
+        """Render a silky 4x-supersampled anti-aliased countdown arc with rounded caps."""
+        ratio = max(0.0, min(1.0, ratio))
+        if ratio <= 0.005:
+            return
+        scale = 4
+        pad = int(math.ceil(width + 3))
+        sz_1x = int(math.ceil((radius + pad) * 2))
+        hi_sz = sz_1x * scale
+        hi = pygame.Surface((hi_sz, hi_sz), pygame.SRCALPHA)
+        hcx = hi_sz * 0.5
+        hcy = hi_sz * 0.5
+        hr = radius * scale
+        hw = max(2, int(round(width * scale)))
+
+        start_ang = -math.pi * 0.5
+        span = -math.tau * ratio  # counter-clockwise countdown matching previous arc direction
+        steps = max(12, int(64 * ratio))
+        pts: list[tuple[float, float]] = [
+            (
+                hcx + math.cos(start_ang + span * (i / steps)) * hr,
+                hcy + math.sin(start_ang + span * (i / steps)) * hr,
+            )
+            for i in range(steps + 1)
+        ]
+        col_a = (*color, 255)
+        if len(pts) >= 2:
+            pygame.draw.lines(hi, col_a, False, pts, width=hw)
+        cap_r = max(1, hw // 2)
+        pygame.draw.circle(hi, col_a, (int(round(pts[0][0])), int(round(pts[0][1]))), cap_r)
+        pygame.draw.circle(hi, col_a, (int(round(pts[-1][0])), int(round(pts[-1][1]))), cap_r)
+
+        arc_1x = pygame.transform.smoothscale(hi, (sz_1x, sz_1x))
+        surf.blit(arc_1x, (int(round(cx - sz_1x * 0.5)), int(round(cy - sz_1x * 0.5))))
+
     def _draw_foods(
         self, surf: pygame.Surface, sim: SnakeSimulation, layout: ArenaLayout, theme: Theme, time_sec: float
     ) -> None:
@@ -533,7 +580,7 @@ class GameRenderer:
         for idx, f in enumerate(sim.foods):
             cx, cy = layout.local_center(f.pos)
             # Gentle spawn pop + rhythmic breathing bob (cursed items tremble uneasily)
-            is_cursed = f.kind == FoodKind.CURSED
+            is_cursed = f.kind in CURSED_FOOD_KINDS
             spawn_sc = min(1.0, (f.age / 0.22)) ** 0.55 if f.age < 0.22 else 1.0
             bob = math.sin(time_sec * 3.8 + idx * 1.4) * (ts * 0.045)
             wobble_x = math.sin(time_sec * 17.0 + idx * 2.1) * (ts * 0.032) if is_cursed else 0.0
@@ -564,8 +611,7 @@ class GameRenderer:
             # Countdown ring for timed pickups (specials, rare shrink, cursed, tier3)
             if f.lifetime is not None:
                 ratio = f.time_ratio
-                rr = int(ts * 0.54)
-                ring_rect = pygame.Rect(int(cx - rr), int(cy - rr), rr * 2, rr * 2)
+                rr = ts * 0.54
                 if f.kind == FoodKind.GOLDEN or f.kind == FoodKind.APPLE:
                     ring_col = theme.golden_main
                 elif f.kind == FoodKind.CHRONO:
@@ -574,18 +620,18 @@ class GameRenderer:
                     ring_col = theme.shield_color
                 elif f.kind == FoodKind.SHRINK:
                     ring_col = (82, 242, 198)
-                elif f.kind == FoodKind.CURSED:
-                    ring_col = (232, 54, 148)
+                elif f.kind in CURSED_FOOD_KINDS:
+                    if f.kind == FoodKind.CURSED:
+                        ring_col = (224, 38, 114)
+                    elif f.kind == FoodKind.HASTE:
+                        ring_col = (248, 86, 98)
+                    elif f.kind == FoodKind.INVERT:
+                        ring_col = (196, 82, 236)
+                    else:
+                        ring_col = (168, 76, 224)
                 else:
                     ring_col = theme.ghost_tint
-                pygame.draw.arc(
-                    surf,
-                    ring_col,
-                    ring_rect,
-                    math.pi / 2,
-                    math.pi / 2 + math.tau * ratio,
-                    max(2, ts // 15),
-                )
+                self._draw_smooth_arc(surf, cx, cy, rr, ratio, ring_col, max(2.0, ts / 15.0))
 
             if f.kind == FoodKind.APPLE:
                 spr = self.sprites.regular_foods.get(f.variant)
@@ -607,6 +653,45 @@ class GameRenderer:
                 if alpha < 255:
                     draw_spr = draw_spr.copy()
                     draw_spr.set_alpha(alpha)
+
+                # Soft rising shadow-smoke miasma wisps drifting behind & above cursed items
+                if is_cursed:
+                    if f.kind == FoodKind.HASTE:
+                        ember_col = (255, 92, 92)
+                    elif f.kind == FoodKind.INVERT:
+                        ember_col = (204, 102, 255)
+                    elif f.kind == FoodKind.BLOAT:
+                        ember_col = (192, 96, 250)
+                    else:
+                        ember_col = (244, 64, 140)
+                    wisp_sz = int(ts * 1.8)
+                    wisp_surf = pygame.Surface((wisp_sz, wisp_sz), pygame.SRCALPHA)
+                    wcx = wisp_sz * 0.5
+                    wcy = wisp_sz * 0.60
+                    for k in range(4):
+                        phase = (time_sec * (0.38 + 0.06 * k) + idx * 0.37 + k * 0.25) % 1.0
+                        rise = phase * ts * 0.72
+                        sway_x = math.sin(phase * math.tau * 1.05 + k * 1.9 + idx) * ts * (0.14 + 0.16 * phase)
+                        base_x = (k - 1.5) * ts * 0.16
+                        px = wcx + base_x + sway_x
+                        py = wcy - rise
+                        rad = ts * (0.13 + 0.10 * math.sin(phase * math.pi))
+                        fade = math.sin(phase * math.pi)
+                        smoke_a = int(85 * fade * (alpha / 255.0))
+                        if smoke_a > 4:
+                            pygame.draw.circle(wisp_surf, (22, 6, 30, int(smoke_a * 0.42)), (int(px), int(py)), max(3, int(rad * 1.48)))
+                            pygame.draw.circle(wisp_surf, (22, 6, 30, int(smoke_a * 0.75)), (int(px), int(py)), max(2, int(rad)))
+                        if k % 2 == 0:
+                            ea = int(175 * (fade ** 1.3) * (alpha / 255.0))
+                            if ea > 6:
+                                pygame.draw.circle(
+                                    wisp_surf,
+                                    (*ember_col, ea),
+                                    (int(px + math.sin(time_sec * 4.0 + k) * 2.0), int(py - rad * 0.2)),
+                                    max(1, int(ts * 0.036)),
+                                )
+                    surf.blit(wisp_surf, (int(cx + wobble_x - wcx), int(cy + bob - wcy)))
+
                 surf.blit(
                     draw_spr,
                     (int(cx + wobble_x - draw_spr.get_width() // 2), int(cy + bob - draw_spr.get_height() // 2)),
@@ -1214,9 +1299,17 @@ class GameRenderer:
                 cursor_x = self._draw_status_badge(
                     screen, cursor_x, cy, "SLOW", sim.chrono_timer / CHRONO_DURATION_SEC, theme.chrono_color, theme
                 )
+            if sim.haste_timer > 0:
+                cursor_x = self._draw_status_badge(
+                    screen, cursor_x, cy, "HASTE", sim.haste_timer / HASTE_DURATION_SEC, (255, 92, 116), theme
+                )
             if sim.ghost_timer > 0:
                 cursor_x = self._draw_status_badge(
                     screen, cursor_x, cy, "PHASE", sim.ghost_timer / GHOST_DURATION_SEC, theme.ghost_tint, theme
+                )
+            if sim.invert_timer > 0:
+                cursor_x = self._draw_status_badge(
+                    screen, cursor_x, cy, "INVERT", sim.invert_timer / INVERT_DURATION_SEC, (212, 102, 255), theme
                 )
 
         # Right-side compact interactive icon/label buttons
@@ -1319,8 +1412,8 @@ class GameRenderer:
         # Anchor column cleanly inside the left side of the arena
         col_x = max(56, layout.x + 42)
         col_w = min(332, max(260, int(layout.w * 0.36)))
-        total_h = 468
-        top_y = max(HUD_HEIGHT + 28, layout.y + (layout.h - total_h) // 2 - 12)
+        total_h = 510
+        top_y = max(HUD_HEIGHT + 24, layout.y + (layout.h - total_h) // 2 - 12)
 
         # 1. Fully alive 2x supersampled snake-themed wordmark logo:
         # breathing body wave, arc-length FK curling tail, bobbing/blinking head & flicking tongue
@@ -1351,11 +1444,11 @@ class GameRenderer:
         hl_s.fill(hairline_col)
 
         # 2. Tactile arcade mode list (Fredoka One matching the logo, no SaaS numbering)
-        row_y = logo_y + logo.height + 16
+        row_y = logo_y + logo.height + 14
         row_w = min(318, max(258, int(layout.w * 0.34)))
         for idx, info in enumerate(MODES):
             selected = ui_mode == info.id
-            row_h = 56 if selected else 38
+            row_h = 52 if selected else 34
             rect = pygame.Rect(col_x - 8, row_y, row_w, row_h)
             hovered = rect.collidepoint(mouse_pos)
             best_val = ui_scores.get(info.id.value, 0)
@@ -1398,7 +1491,7 @@ class GameRenderer:
             row_y += row_h + 2
 
         # 3. Clean tactile Speed segmented control + supersampled Theme swatches
-        meta_y = row_y + 22
+        meta_y = row_y + 16
         lbl_sp = self.font_menu_meta.render("Speed", True, theme.ui_text_dim)
         screen.blit(lbl_sp, (col_x, meta_y + 8))
 
@@ -1427,7 +1520,7 @@ class GameRenderer:
             self.buttons.append(ButtonRect(action=f"speed:{sp_id}", rect=srect))
 
         # Theme row: crisp 4x supersampled color orbs on a fixed slot grid + active theme name
-        th_y = meta_y + 48
+        th_y = meta_y + 44
         lbl_th = self.font_menu_meta.render("Theme", True, theme.ui_text_dim)
         screen.blit(lbl_th, (col_x, th_y + 4))
         ox = col_x + 68
@@ -1450,7 +1543,7 @@ class GameRenderer:
         screen.blit(th_name, (ox + 6, th_y + 4))
 
         # 4. Chunky tactile 3D-lipped PLAY button matching the logo's bold contour style!
-        play_y = th_y + 52
+        play_y = th_y + 46
         play_w, play_h = 204, 54
         play_rect = pygame.Rect(col_x, play_y, play_w, play_h)
         hov = play_rect.collidepoint(mouse_pos)
@@ -1481,7 +1574,7 @@ class GameRenderer:
 
         # 5. Quiet bottom-left control hints (no noisy monospace wall)
         ky = min(win_h - 22, layout.y + layout.h + 18)
-        pairs = [("WASD", "Move"), ("Space", "Play"), ("T", "Theme"), ("M", "Mute"), ("1–5", "Mode")]
+        pairs = [("WASD", "Move"), ("Space", "Play"), ("T", "Theme"), ("M", "Mute"), ("1–6", "Mode")]
         kx = layout.x + 4
         for k, action_txt in pairs:
             ks = self.font_small.render(k, True, theme.ui_text_dim)

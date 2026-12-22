@@ -9,7 +9,7 @@ A 2D Snake game built with Python, [pygame-ce](https://pyga.me/), and NumPy. All
 - Smooth 60 FPS interpolated movement on a fixed grid (fair collisions, fluid visuals).
 - Input buffering (up to 3 queued turns) and a short grace window (~85 ms) before lethal collisions.
 - Combo multiplier (`x1`–`x5`) with rising chimes and visual feedback (particles, shockwaves, floating scores, brief hit-stop).
-- 5 game modes, 3 speed presets (`Chill`, `Normal`, `Fast`), and 6 themes (`Botanical`, `Cyber`, `Obsidian`, `Sakura`, `Arctic`, `Sunset`).
+- 6 game modes, 3 speed presets (`Chill`, `Normal`, `Fast`), and 6 themes (`Botanical`, `Cyber`, `Obsidian`, `Sakura`, `Arctic`, `Sunset`).
 - Animated title screen with a live AI snake running at your selected mode and speed.
 - Multi-tier edibles, rare penalty-free **Shrink Tonic**, and shadow **Cursed** risk-reward items with randomized spawn pacing.
 - Procedural sound effects and theme-matched seamless background music loops synthesized via NumPy (`pygame.mixer`).
@@ -24,6 +24,7 @@ A 2D Snake game built with Python, [pygame-ce](https://pyga.me/), and NumPy. All
 | `3` | **Portals** | Two pairs of portals teleport you across the board. |
 | `4` | **Gauntlet** | Obstacles spawn as you eat (checked for reachability). |
 | `5` | **Zen** | Borderless, no game over, no Cursed items. |
+| `6` | **Tail Bite** | Walled arena where biting your own body severs the tail and deducts score proportionally. |
 
 ## Edibles & Pickups
 
@@ -40,7 +41,7 @@ Timed items spawn alongside them:
 - **Shield:** absorbs one fatal hit or purifies a Cursed edible.
 - **Ghost:** pass through your own body for 5.5 s.
 - **Shrink Tonic:** rare potion that trims length by 3 with no point loss (`+15 × combo`).
-- **Cursed Edibles:** smoky shadow twins that deduct points, break combo, and shrink length.
+- **Cursed Items:** alluring shadow-smoke twins of regular edibles (deduct points, break combo, shrink length) and power-ups — **Bloat Tonic** (`-25` pts, `+3` length), **Haste** (`-20` pts, `1.38×` speed for `5.5 s`), and **Invert** (`-25` pts, flipped controls for `4.5 s`).
 
 See [GAMEINFO.md](GAMEINFO.md) for exact spawn weights, timers, scoring formulas, shield rules, and soundtrack details.
 
@@ -54,7 +55,7 @@ See [GAMEINFO.md](GAMEINFO.md) for exact spawn weights, timers, scoring formulas
 | `T` | Cycle theme |
 | `G` | Toggle grid |
 | `M` | Mute / unmute audio |
-| `1`–`5` | Select mode on the menu |
+| `1`–`6` | Select mode on the menu |
 | `Esc` | Pause / back to menu / quit |
 
 Menu and HUD controls also work with the mouse.

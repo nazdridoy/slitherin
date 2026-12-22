@@ -160,7 +160,7 @@ class SnakeApp:
         if self.state == AppState.MENU:
             if key in (pygame.K_RETURN, pygame.K_SPACE):
                 self._start_game()
-            elif key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5):
+            elif key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6):
                 idx = key - pygame.K_1
                 if 0 <= idx < len(MODES):
                     self._set_mode(MODES[idx].id)
@@ -304,7 +304,7 @@ class SnakeApp:
                     self.effects.add_flash((168, 36, 118), alpha=42)
                     parts = [f"{ev.value}" if ev.value < 0 else "CURSED!"]
                     if ev.extra:
-                        parts.append(f"LEN {ev.extra}")
+                        parts.append(f"LEN {ev.extra}" if ev.extra[0] in "+-" else ev.extra)
                     self.effects.spawn_text(cx, cy - 16, "  •  ".join(parts), (255, 108, 152), scale=1.06, life=1.15)
                 self.effects.spawn_burst(
                     cx, cy, (206, 48, 138), count=18, speed_min=65, speed_max=220,
@@ -324,6 +324,28 @@ class SnakeApp:
                     cx, cy, mint, count=18, speed_min=60, speed_max=215, gravity=40, glow=True,
                 )
                 self.effects.spawn_shockwave(cx, cy, layout.tile_size * 1.9, mint, life=0.42, width=3)
+
+            elif ev.kind == "tail_bite":
+                bite_col = (255, 118, 92)
+                if not is_demo:
+                    self.sound.play("cursed")
+                    pct_val = int(ev.extra.strip("-%")) / 100.0 if ev.extra else 0.0
+                    self.effects.add_shake(4.5 + 5.0 * pct_val)
+                    self.effects.add_hitstop(0.04)
+                    self.effects.add_flash(th.ui_danger, alpha=42)
+                    label = f"{ev.value}  ({ev.extra})" if ev.value < 0 else f"CHOMP! ({ev.extra})"
+                    self.effects.spawn_text(cx, cy - 16, label, bite_col, scale=1.12, life=1.2)
+                self.effects.spawn_burst(
+                    cx, cy, bite_col, count=18, speed_min=75, speed_max=240,
+                    radius_min=2.5, radius_max=6.0, gravity=120, glow=True,
+                )
+                self.effects.spawn_shockwave(cx, cy, layout.tile_size * 2.0, bite_col, life=0.40, width=3)
+
+            elif ev.kind == "tail_sever":
+                self.effects.spawn_burst(
+                    cx, cy, th.snake_body_end, count=7, speed_min=45, speed_max=150,
+                    radius_min=2.0, radius_max=4.5, gravity=110, glow=False,
+                )
 
             elif ev.kind == "shield_break":
                 self.sound.play("shield_break")
