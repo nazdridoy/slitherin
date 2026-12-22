@@ -9,7 +9,7 @@ A 2D Snake game built with Python, [pygame-ce](https://pyga.me/), and NumPy. All
 - Smooth 60 FPS interpolated movement on a fixed grid (fair collisions, fluid visuals).
 - Input buffering (up to 3 queued turns) and a short grace window (~85 ms) before lethal collisions.
 - Combo multiplier (`x1`–`x5`) with rising chimes and visual feedback (particles, shockwaves, floating scores, brief hit-stop).
-- 6 game modes, 3 speed presets (`Chill`, `Normal`, `Fast`), and 6 themes (`Botanical`, `Cyber`, `Obsidian`, `Sakura`, `Arctic`, `Sunset`).
+- 8 game modes (scrollable menu), 3 speed presets (`Chill`, `Normal`, `Fast`), and 6 themes (`Botanical`, `Cyber`, `Obsidian`, `Sakura`, `Arctic`, `Sunset`).
 - Animated title screen with a live AI snake running at your selected mode and speed.
 - Multi-tier edibles, rare penalty-free **Shrink Tonic**, and shadow **Cursed** risk-reward items with randomized spawn pacing.
 - Procedural sound effects and theme-matched seamless background music loops synthesized via NumPy (`pygame.mixer`).
@@ -19,12 +19,14 @@ A 2D Snake game built with Python, [pygame-ce](https://pyga.me/), and NumPy. All
 
 | Key | Mode | Rules |
 | --- | --- | --- |
-| `1` | **Classic** | Walled arena with gradual speed ramp. |
-| `2` | **Wrap** | Borderless edges that wrap across opposite sides. |
-| `3` | **Portals** | Two pairs of portals teleport you across the board. |
+| `1` | **Blitz** | High-speed wrapping feast with extra food, faster Golden Stars, and longer combo window. |
+| `2` | **Chaos** | Wrap edges, non-lethal tail bites, 1 portal pair, periodic walls, and up to 2 specials + 2 cursed items at once. |
+| `3` | **Classic** | Walled arena with gradual speed ramp. |
 | `4` | **Gauntlet** | Obstacles spawn as you eat (checked for reachability). |
-| `5` | **Zen** | Borderless, no game over, no Cursed items. |
+| `5` | **Portals** | Two pairs of portals teleport you across the board. |
 | `6` | **Tail Bite** | Walled arena where biting your own body severs the tail and deducts score proportionally. |
+| `7` | **Wrap** | Borderless edges that wrap across opposite sides. |
+| `8` | **Zen** | Borderless, no game over, no Cursed items. |
 
 ## Edibles & Pickups
 
@@ -55,7 +57,7 @@ See [GAMEINFO.md](GAMEINFO.md) for exact spawn weights, timers, scoring formulas
 | `T` | Cycle theme |
 | `G` | Toggle grid |
 | `M` | Mute / unmute audio |
-| `1`–`6` | Select mode on the menu |
+| `Scroll` / `↑` `↓` / `1`–`8` | Browse and select mode on the menu |
 | `Esc` | Pause / back to menu / quit |
 
 Menu and HUD controls also work with the mouse.

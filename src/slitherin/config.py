@@ -92,6 +92,8 @@ class GameMode(str, Enum):
     WALLS = "walls"
     ZEN = "zen"
     TAILBITE = "tailbite"
+    BLITZ = "blitz"
+    CHAOS = "chaos"
 
 
 @dataclass(frozen=True)
@@ -105,24 +107,24 @@ class ModeInfo:
 
 MODES: tuple[ModeInfo, ...] = (
     ModeInfo(
+        GameMode.BLITZ,
+        "Blitz",
+        "BLITZ",
+        "Fast wrap feast. Chain massive combos.",
+        "1",
+    ),
+    ModeInfo(
+        GameMode.CHAOS,
+        "Chaos",
+        "CHAOS",
+        "Wrap, tail bite, portals & item frenzy!",
+        "2",
+    ),
+    ModeInfo(
         GameMode.CLASSIC,
         "Classic",
         "CLASSIC",
         "Walled arena. Don't crash.",
-        "1",
-    ),
-    ModeInfo(
-        GameMode.WRAP,
-        "Wrap",
-        "WRAP",
-        "Loop through the edges.",
-        "2",
-    ),
-    ModeInfo(
-        GameMode.PORTALS,
-        "Portals",
-        "PORTALS",
-        "Warp between twin portals.",
         "3",
     ),
     ModeInfo(
@@ -133,10 +135,10 @@ MODES: tuple[ModeInfo, ...] = (
         "4",
     ),
     ModeInfo(
-        GameMode.ZEN,
-        "Zen",
-        "ZEN",
-        "No walls. No game over.",
+        GameMode.PORTALS,
+        "Portals",
+        "PORTALS",
+        "Warp between twin portals.",
         "5",
     ),
     ModeInfo(
@@ -145,6 +147,20 @@ MODES: tuple[ModeInfo, ...] = (
         "TAIL BITE",
         "Bite your tail to sever it—costs score.",
         "6",
+    ),
+    ModeInfo(
+        GameMode.WRAP,
+        "Wrap",
+        "WRAP",
+        "Loop through the edges.",
+        "7",
+    ),
+    ModeInfo(
+        GameMode.ZEN,
+        "Zen",
+        "ZEN",
+        "No walls. No game over.",
+        "8",
     ),
 )
 

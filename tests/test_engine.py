@@ -396,6 +396,30 @@ class TestSnakeSimulation(unittest.TestCase):
             sim._step()
             self.assertTrue(sim.alive)
 
+    def test_blitz_and_chaos_modes_setup_and_pacing(self) -> None:
+        blitz = SnakeSimulation(mode=GameMode.BLITZ, seed=55)
+        classic = SnakeSimulation(mode=GameMode.CLASSIC, seed=55)
+        self.assertTrue(blitz.wraps)
+        self.assertEqual(blitz.target_regular_foods, 5)
+        self.assertGreater(blitz.ticks_per_sec, classic.ticks_per_sec)
+        self.assertEqual(sum(1 for f in blitz.foods if f.kind == FoodKind.APPLE), 4)
+
+        chaos = SnakeSimulation(mode=GameMode.CHAOS, seed=56)
+        self.assertTrue(chaos.wraps)
+        self.assertEqual(chaos.target_regular_foods, 4)
+        self.assertEqual(len(chaos.portals), 1)
+        self.assertLessEqual(chaos.cursed_spawn_timer, 7.0)
+        # Chaos starts with bonus special + cursed items already on the board
+        self.assertTrue(any(f.kind not in (FoodKind.APPLE,) for f in chaos.foods))
+        # Self-collision in Chaos severs the tail rather than killing
+        chaos.body.clear()
+        chaos.body.extend([(5, 4), (6, 4), (6, 5), (5, 5), (4, 5), (3, 5)])
+        chaos.direction = DIR_DOWN
+        chaos.score = 100
+        chaos._step()
+        self.assertTrue(chaos.alive)
+        self.assertLess(len(chaos.body), 6)
+
 
 if __name__ == "__main__":
     unittest.main()

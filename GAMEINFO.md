@@ -13,12 +13,14 @@ Reference guide for gameplay rules, scoring, items, spawn pacing, and presets in
 
 | Key | Mode | Edges | Obstacles | Game Over | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `1` | **Classic** | Solid walls | None | Yes | Standard walled arena with gradual speed ramp. |
-| `2` | **Wrap** | Loops across edges | None | Yes | Exiting one side enters seamlessly on the opposite side. |
-| `3` | **Portals** | Solid walls | 2 portal pairs | Yes | Teleport pairs spawn at least `8` tiles apart (Manhattan distance). |
+| `1` | **Blitz** | Loops across edges | None | Yes | `1.22×` base speed, `5` regular edibles, `5.25 s` combo window, faster Golden/special spawns. |
+| `2` | **Chaos** | Loops across edges | 1 portal pair + sparse walls | Yes (walls) | Non-lethal tail bite, starts with extra special & cursed items, allows up to `2` specials + `2` cursed at once, walls spawn every `4` regular edibles (capped at `10%`). |
+| `3` | **Classic** | Solid walls | None | Yes | Standard walled arena with gradual speed ramp. |
 | `4` | **Gauntlet** | Solid walls | Growing walls | Yes | Spawns a wall every `2` regular edibles eaten (capped at 20% of tiles; checked for food reachability). |
-| `5` | **Zen** | Loops across edges | None | No | Up to `4` regular edibles on screen; gentle speed ramp; no Cursed spawns. |
+| `5` | **Portals** | Solid walls | 2 portal pairs | Yes | Teleport pairs spawn at least `8` tiles apart (Manhattan distance). |
 | `6` | **Tail Bite** | Solid walls | None | Yes (walls) | Biting your own body cuts off the tail at the bite point and deducts score proportionally. |
+| `7` | **Wrap** | Loops across edges | None | Yes | Exiting one side enters seamlessly on the opposite side. |
+| `8` | **Zen** | Loops across edges | None | No | Up to `4` regular edibles on screen; gentle speed ramp; no Cursed spawns. |
 
 High scores are tracked independently per mode.
 

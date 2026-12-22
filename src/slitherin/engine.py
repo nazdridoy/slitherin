@@ -252,8 +252,20 @@ class SnakeSimulation:
         self.death_time = 0.0
         self.portal_cooldown = 0
         self.shield_flash_timer = 0.0
-        self.special_spawn_timer = self.rng.uniform(7.5, 13.0) if not self.is_demo else 9.0
-        self.cursed_spawn_timer = self.rng.uniform(10.0, 16.5) if not self.is_demo else 14.0
+        self.special_spawn_timer = (
+            self.rng.uniform(3.5, 6.0)
+            if self.mode == GameMode.CHAOS and not self.is_demo
+            else (
+                self.rng.uniform(4.5, 7.5)
+                if self.mode == GameMode.BLITZ and not self.is_demo
+                else (self.rng.uniform(7.5, 13.0) if not self.is_demo else 9.0)
+            )
+        )
+        self.cursed_spawn_timer = (
+            self.rng.uniform(4.0, 7.0)
+            if self.mode == GameMode.CHAOS and not self.is_demo
+            else (self.rng.uniform(10.0, 16.5) if not self.is_demo else 14.0)
+        )
         self.regular_refill_timer = self._next_regular_refill_delay()
 
         self.swallow_waves.clear()
@@ -263,12 +275,22 @@ class SnakeSimulation:
         if self.mode == GameMode.PORTALS:
             self._spawn_portal_pair(color_idx=0)
             self._spawn_portal_pair(color_idx=1)
+        elif self.mode == GameMode.CHAOS:
+            self._spawn_portal_pair(color_idx=0)
 
-        # Start with 1 guaranteed tier1 + 1 randomized regular edible for organic pacing
+        # Start with 1 guaranteed tier1 + randomized regular edibles for organic pacing
         self._spawn_regular_food("tier1", force_permanent=True)
         self._spawn_regular_food()
         if self.mode == GameMode.ZEN:
             self._spawn_regular_food()
+        elif self.mode == GameMode.BLITZ:
+            self._spawn_regular_food()
+            self._spawn_regular_food()
+        elif self.mode == GameMode.CHAOS:
+            self._spawn_regular_food()
+            self._spawn_special_food()
+            if not self.is_demo:
+                self._spawn_cursed_food()
 
     @property
     def head(self) -> GridPos:
@@ -280,19 +302,23 @@ class SnakeSimulation:
 
     @property
     def wraps(self) -> bool:
-        return self.mode in (GameMode.WRAP, GameMode.ZEN)
+        return self.mode in (GameMode.WRAP, GameMode.ZEN, GameMode.BLITZ, GameMode.CHAOS)
 
     @property
     def target_regular_foods(self) -> int:
         if self.cols * self.rows < 120:
-            return 2
-        if self.mode == GameMode.ZEN:
+            return 3 if self.mode in (GameMode.BLITZ, GameMode.CHAOS) else 2
+        if self.mode == GameMode.BLITZ:
+            return 5
+        if self.mode in (GameMode.ZEN, GameMode.CHAOS):
             return 4
         return 3
 
     @property
     def ticks_per_sec(self) -> float:
         base = BASE_TICKS_PER_SEC[self.speed_preset]
+        if self.mode == GameMode.BLITZ:
+            base *= 1.22
         if self.is_demo:
             return base
         if self.mode == GameMode.ZEN:
@@ -381,7 +407,7 @@ class SnakeSimulation:
             return True
         if pos in self.walls:
             return True
-        if check_self and self.mode != GameMode.TAILBITE and self.ghost_timer <= 0:
+        if check_self and self.mode not in (GameMode.TAILBITE, GameMode.CHAOS) and self.ghost_timer <= 0:
             if pos in self._body_collision_set():
                 return True
         return False
@@ -435,25 +461,40 @@ class SnakeSimulation:
                 self._spawn_regular_food()
                 self.regular_refill_timer = self._next_regular_refill_delay()
 
-        # Periodically spawn a rare helpful pickup (golden, chrono, shield, ghost, shrink)
+        # Periodically spawn a rare helpful pickup (up to 2 active in Chaos!)
         if self.alive and not self.is_demo:
             self.special_spawn_timer -= dt
             if self.special_spawn_timer <= 0:
-                has_special = any(
-                    f.kind != FoodKind.APPLE and f.kind not in CURSED_FOOD_KINDS for f in self.foods
+                special_cap = 2 if self.mode == GameMode.CHAOS else 1
+                special_count = sum(
+                    1 for f in self.foods if f.kind != FoodKind.APPLE and f.kind not in CURSED_FOOD_KINDS
                 )
-                if not has_special:
+                if special_count < special_cap:
                     self._spawn_special_food()
-                self.special_spawn_timer = self.rng.uniform(8.5, 14.5)
+                self.special_spawn_timer = (
+                    self.rng.uniform(3.5, 6.0)
+                    if self.mode == GameMode.CHAOS
+                    else (
+                        self.rng.uniform(4.5, 7.5)
+                        if self.mode == GameMode.BLITZ
+                        else self.rng.uniform(8.5, 14.5)
+                    )
+                )
 
-            # Occasionally spawn a shadow/cursed risk-reward edible (not in Zen, only once snake >= 5)
-            if self.mode != GameMode.ZEN and len(self.body) >= 5:
+            # Occasionally spawn a shadow/cursed risk-reward item (up to 2 active in Chaos!)
+            min_cursed_len = 4 if self.mode == GameMode.CHAOS else 5
+            if self.mode != GameMode.ZEN and len(self.body) >= min_cursed_len:
                 self.cursed_spawn_timer -= dt
                 if self.cursed_spawn_timer <= 0:
-                    has_cursed = any(f.kind in CURSED_FOOD_KINDS for f in self.foods)
-                    if not has_cursed:
+                    cursed_cap = 2 if self.mode == GameMode.CHAOS else 1
+                    cursed_count = sum(1 for f in self.foods if f.kind in CURSED_FOOD_KINDS)
+                    if cursed_count < cursed_cap:
                         self._spawn_cursed_food()
-                    self.cursed_spawn_timer = self.rng.uniform(11.0, 18.0)
+                    self.cursed_spawn_timer = (
+                        self.rng.uniform(4.0, 7.0)
+                        if self.mode == GameMode.CHAOS
+                        else self.rng.uniform(11.0, 18.0)
+                    )
 
         # Advance swallow waves smoothly along the spine
         advance = dt * self.ticks_per_sec
@@ -533,7 +574,7 @@ class SnakeSimulation:
         lethal_wall = (not self.wraps and self._is_out_of_bounds(next_pos))
         lethal_block = next_pos in self.walls
         self_hit = self.ghost_timer <= 0 and next_pos in self._body_collision_set()
-        lethal_self = self.mode not in (GameMode.ZEN, GameMode.TAILBITE) and self_hit
+        lethal_self = self.mode not in (GameMode.ZEN, GameMode.TAILBITE, GameMode.CHAOS) and self_hit
 
         if self.mode != GameMode.ZEN and (lethal_wall or lethal_block or lethal_self):
             if self.has_shield and not lethal_wall:
@@ -563,8 +604,8 @@ class SnakeSimulation:
                 self._die(cause)
                 return
 
-        # Tail Bite mode: biting your own body severs the tail from that point & deducts score
-        if self.mode == GameMode.TAILBITE and self_hit:
+        # Tail Bite & Chaos modes: biting your own body severs the tail & deducts score
+        if self.mode in (GameMode.TAILBITE, GameMode.CHAOS) and self_hit:
             pre_len = len(self.body)
             body_list = list(self.body)
             bite_idx = body_list.index(next_pos)
@@ -692,6 +733,8 @@ class SnakeSimulation:
         return removed
 
     def _next_regular_refill_delay(self) -> float:
+        if self.mode == GameMode.BLITZ:
+            return self.rng.uniform(0.7, 1.6)
         if self.mode == GameMode.ZEN:
             return self.rng.uniform(0.9, 2.6)
         return self.rng.uniform(1.4, 3.9)
@@ -747,7 +790,7 @@ class SnakeSimulation:
                 self.combo = min(MAX_COMBO, self.combo + 1)
             else:
                 self.combo = 1
-            self.combo_timer = COMBO_WINDOW_SEC
+            self.combo_timer = COMBO_WINDOW_SEC * (1.25 if self.mode == GameMode.BLITZ else 1.0)
             if self.combo > self.max_combo:
                 self.max_combo = self.combo
             pts = 15 * self.combo
@@ -777,7 +820,7 @@ class SnakeSimulation:
             self.combo = min(MAX_COMBO, self.combo + 1)
         else:
             self.combo = 1
-        self.combo_timer = COMBO_WINDOW_SEC
+        self.combo_timer = COMBO_WINDOW_SEC * (1.25 if self.mode == GameMode.BLITZ else 1.0)
         if self.combo > self.max_combo:
             self.max_combo = self.combo
 
@@ -804,6 +847,9 @@ class SnakeSimulation:
                 self.regular_refill_timer = self.rng.uniform(1.0, 2.2)
             if self.mode == GameMode.WALLS and self.apples_eaten % 2 == 0:
                 self._spawn_wall()
+            elif self.mode == GameMode.CHAOS and self.apples_eaten % 4 == 0:
+                if len(self.walls) < (self.cols * self.rows) // 10:
+                    self._spawn_wall()
 
         elif food.kind == FoodKind.GOLDEN:
             self.apples_eaten += 1
@@ -1018,6 +1064,8 @@ class SnakeSimulation:
 
     def _spawn_special_food(self) -> None:
         pool: list[FoodKind] = [FoodKind.GOLDEN, FoodKind.GOLDEN, FoodKind.CHRONO]
+        if self.mode == GameMode.BLITZ:
+            pool.append(FoodKind.GOLDEN)
         if len(self.body) >= 7:
             pool.append(FoodKind.SHRINK)
             if len(self.body) >= 14:

@@ -316,6 +316,7 @@ class GameRenderer:
         selected_mode: GameMode | None = None,
         selected_speed: str | None = None,
         highscores: dict[str, int] | None = None,
+        mode_scroll: int = 0,
     ) -> ArenaLayout:
         self.buttons = []
         ui_mode = selected_mode if selected_mode is not None else sim.mode
@@ -430,7 +431,7 @@ class GameRenderer:
         # 4. State Overlays (drawn before crisp top utility buttons on Menu!)
         if state == AppState.MENU:
             self._draw_menu_overlay(
-                screen, ui_mode, ui_speed, ui_scores, theme, mouse_pos, time_sec, win_w, win_h, layout
+                screen, ui_mode, ui_speed, ui_scores, theme, mouse_pos, time_sec, win_w, win_h, layout, mode_scroll
             )
         elif state == AppState.PAUSED:
             self._draw_pause_overlay(screen, sim, theme, mouse_pos, win_w, win_h)
@@ -1402,6 +1403,7 @@ class GameRenderer:
         win_w: int,
         win_h: int,
         layout: ArenaLayout,
+        mode_scroll: int = 0,
     ) -> None:
         # Directional left-to-right gradient scrim: crisp typography on the left,
         # completely open live arena and snake running unobstructed on the right!
@@ -1443,10 +1445,30 @@ class GameRenderer:
         hl_s = pygame.Surface((col_w, 1), pygame.SRCALPHA)
         hl_s.fill(hairline_col)
 
-        # 2. Tactile arcade mode list (Fredoka One matching the logo, no SaaS numbering)
-        row_y = logo_y + logo.height + 14
+        # 2. Scrollable tactile arcade mode list (alphabetical, Fredoka One)
+        visible_count = min(5, len(MODES))
+        max_scroll = max(0, len(MODES) - visible_count)
+        mode_scroll = max(0, min(max_scroll, mode_scroll))
+        header_y = logo_y + logo.height + 6
         row_w = min(318, max(258, int(layout.w * 0.34)))
-        for idx, info in enumerate(MODES):
+        if max_scroll > 0:
+            first_n = mode_scroll + 1
+            last_n = mode_scroll + visible_count
+            hdr_l = self.font_hud_label.render("MODES", True, _lerp_color(theme.bg_outer, theme.ui_text_dim, 0.72))
+            screen.blit(hdr_l, (col_x, header_y))
+            hdr_r = self.font_hud_label.render(
+                f"{first_n}–{last_n} OF {len(MODES)}",
+                True,
+                _lerp_color(theme.bg_outer, theme.ui_accent, 0.85),
+            )
+            screen.blit(hdr_r, (col_x - 8 + row_w - hdr_r.get_width(), header_y))
+
+        list_top_y = header_y + (20 if max_scroll > 0 else 8)
+        list_h = 52 + max(0, visible_count - 1) * 36
+        row_y = list_top_y
+        visible_modes = MODES[mode_scroll : mode_scroll + visible_count]
+
+        for info in visible_modes:
             selected = ui_mode == info.id
             row_h = 52 if selected else 34
             rect = pygame.Rect(col_x - 8, row_y, row_w, row_h)
@@ -1490,8 +1512,53 @@ class GameRenderer:
             self.buttons.append(ButtonRect(action=f"mode:{info.id.value}", rect=rect))
             row_y += row_h + 2
 
+        # Subtle faded peek of next mode below the window so scrollability reads immediately
+        if max_scroll > 0 and mode_scroll < max_scroll:
+            next_info = MODES[mode_scroll + visible_count]
+            peek_s = self.font_menu_item.render(next_info.label, True, theme.ui_text_dim)
+            peek_s.set_alpha(78)
+            peek_clip = pygame.Rect(0, 0, peek_s.get_width(), max(12, peek_s.get_height() // 2 + 2))
+            screen.blit(peek_s, (col_x, row_y + 1), peek_clip)
+
+        # Crisp scrollbar track + thumb + always-visible arrows when modes overflow
+        if max_scroll > 0:
+            sb_x = col_x - 8 + row_w + 10
+            sb_top = list_top_y + 12
+            sb_h = max(48, list_h - 24)
+            track_rect = pygame.Rect(sb_x, sb_top, 6, sb_h)
+            _draw_rounded_rect_alpha(screen, track_rect, (*theme.ui_text_dim, 58), radius=3)
+            thumb_h = max(26, int(sb_h * (visible_count / len(MODES))))
+            thumb_y = sb_top + int((sb_h - thumb_h) * (mode_scroll / max_scroll))
+            thumb_rect = pygame.Rect(sb_x, thumb_y, 6, thumb_h)
+            _draw_rounded_rect_alpha(screen, thumb_rect, (*theme.ui_accent, 225), radius=3)
+
+            arr_cx = sb_x + 3
+            up_r = pygame.Rect(sb_x - 8, sb_top - 14, 22, 14)
+            up_col = (
+                (theme.ui_accent if up_r.collidepoint(mouse_pos) else theme.ui_text_dim)
+                if mode_scroll > 0
+                else _lerp_color(theme.bg_outer, theme.ui_text_dim, 0.35)
+            )
+            pygame.draw.polygon(screen, up_col, [(arr_cx, sb_top - 10), (arr_cx - 4, sb_top - 4), (arr_cx + 4, sb_top - 4)])
+            if mode_scroll > 0:
+                self.buttons.append(ButtonRect(action="scroll_modes:-1", rect=up_r))
+
+            dn_r = pygame.Rect(sb_x - 8, sb_top + sb_h, 22, 14)
+            dn_col = (
+                (theme.ui_accent if dn_r.collidepoint(mouse_pos) else theme.ui_text_dim)
+                if mode_scroll < max_scroll
+                else _lerp_color(theme.bg_outer, theme.ui_text_dim, 0.35)
+            )
+            pygame.draw.polygon(
+                screen,
+                dn_col,
+                [(arr_cx, sb_top + sb_h + 10), (arr_cx - 4, sb_top + sb_h + 4), (arr_cx + 4, sb_top + sb_h + 4)],
+            )
+            if mode_scroll < max_scroll:
+                self.buttons.append(ButtonRect(action="scroll_modes:1", rect=dn_r))
+
         # 3. Clean tactile Speed segmented control + supersampled Theme swatches
-        meta_y = row_y + 16
+        meta_y = list_top_y + list_h + (24 if max_scroll > 0 else 18)
         lbl_sp = self.font_menu_meta.render("Speed", True, theme.ui_text_dim)
         screen.blit(lbl_sp, (col_x, meta_y + 8))
 
@@ -1574,7 +1641,7 @@ class GameRenderer:
 
         # 5. Quiet bottom-left control hints (no noisy monospace wall)
         ky = min(win_h - 22, layout.y + layout.h + 18)
-        pairs = [("WASD", "Move"), ("Space", "Play"), ("T", "Theme"), ("M", "Mute"), ("1–6", "Mode")]
+        pairs = [("WASD", "Move"), ("Space", "Play"), ("T", "Theme"), ("M", "Mute"), ("Scroll/1–8", "Mode")]
         kx = layout.x + 4
         for k, action_txt in pairs:
             ks = self.font_small.render(k, True, theme.ui_text_dim)

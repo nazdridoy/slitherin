@@ -44,6 +44,7 @@ class SnakeApp:
         self.state = AppState.MENU
         self.selected_mode = GameMode.CLASSIC
         self.selected_speed = "normal"
+        self.mode_scroll = 0
         self.time_sec = 0.0
 
         self.sound = SoundEngine(enabled=True, initial_theme=self.theme.id)
@@ -90,8 +91,23 @@ class SnakeApp:
                 self.sound.play("click")
                 break
 
+    def _scroll_modes(self, delta: int) -> None:
+        max_scroll = max(0, len(MODES) - 5)
+        self.mode_scroll = max(0, min(max_scroll, self.mode_scroll + delta))
+
+    def _ensure_mode_visible(self, mode: GameMode) -> None:
+        idx = next((i for i, m in enumerate(MODES) if m.id == mode), 0)
+        visible = 5
+        if idx < self.mode_scroll:
+            self.mode_scroll = idx
+        elif idx >= self.mode_scroll + visible:
+            self.mode_scroll = idx - visible + 1
+        max_scroll = max(0, len(MODES) - visible)
+        self.mode_scroll = max(0, min(max_scroll, self.mode_scroll))
+
     def _set_mode(self, mode: GameMode) -> None:
         self.selected_mode = mode
+        self._ensure_mode_visible(mode)
         self.game_sim.mode = mode
         self.demo_sim.reset(mode=mode, speed_preset=self.selected_speed)
         self.demo_sim.highscores = self.game_sim.highscores
@@ -138,6 +154,8 @@ class SnakeApp:
                 self.sound.play("click")
         elif action.startswith("mode:"):
             self._set_mode(GameMode(action.split(":", 1)[1]))
+        elif action.startswith("scroll_modes:"):
+            self._scroll_modes(int(action.split(":", 1)[1]))
         elif action.startswith("speed:"):
             self._set_speed(action.split(":", 1)[1])
         elif action.startswith("set_theme:"):
@@ -160,7 +178,13 @@ class SnakeApp:
         if self.state == AppState.MENU:
             if key in (pygame.K_RETURN, pygame.K_SPACE):
                 self._start_game()
-            elif key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6):
+            elif key in (pygame.K_UP, pygame.K_w):
+                idx = next((i for i, m in enumerate(MODES) if m.id == self.selected_mode), 0)
+                self._set_mode(MODES[(idx - 1) % len(MODES)].id)
+            elif key in (pygame.K_DOWN, pygame.K_s):
+                idx = next((i for i, m in enumerate(MODES) if m.id == self.selected_mode), 0)
+                self._set_mode(MODES[(idx + 1) % len(MODES)].id)
+            elif key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6, pygame.K_7, pygame.K_8):
                 idx = key - pygame.K_1
                 if 0 <= idx < len(MODES):
                     self._set_mode(MODES[idx].id)
@@ -398,6 +422,9 @@ class SnakeApp:
                     self.effects.resize(nw, nh)
                 elif event.type == pygame.KEYDOWN:
                     self._handle_keydown(event)
+                elif event.type == pygame.MOUSEWHEEL and self.state == AppState.MENU:
+                    if event.y != 0:
+                        self._scroll_modes(-event.y)
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     for btn in self.renderer.buttons:
                         if btn.rect.collidepoint(event.pos):
@@ -434,6 +461,7 @@ class SnakeApp:
                 selected_mode=self.selected_mode,
                 selected_speed=self.selected_speed,
                 highscores=self.game_sim.highscores,
+                mode_scroll=self.mode_scroll,
             )
 
             # Update cursor cleanly when hovering buttons
