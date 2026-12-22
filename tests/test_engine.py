@@ -513,6 +513,100 @@ class TestSnakeSimulation(unittest.TestCase):
         self.assertTrue(sim.alive)
         self.assertEqual(sim.head, (9, 3))
 
+    def test_coyote_grace_duration_consistent_across_frame_rates(self) -> None:
+        from slitherin.config import COYOTE_GRACE_SEC
+
+        for fps in (20, 30, 60, 144):
+            dt = 1.0 / fps
+            sim = SnakeSimulation(cols=10, rows=8, mode=GameMode.CLASSIC, seed=82)
+            sim.body.clear()
+            sim.body.extend([(9, 4), (8, 4), (7, 4)])
+            sim.direction = DIR_RIGHT
+            # Position accumulator right at collision boundary with zero overshoot
+            sim.tick_accum = sim.tick_interval
+            elapsed = 0.0
+            while sim.alive and elapsed < 0.25:
+                sim.update(dt)
+                elapsed += dt
+            self.assertFalse(sim.alive, f"Expected death at {fps} FPS")
+            # Death must occur at or after COYOTE_GRACE_SEC (never early from double-counting)
+            self.assertGreaterEqual(elapsed + 1e-9, COYOTE_GRACE_SEC, f"Too early at {fps} FPS: {elapsed:.4f}s")
+            self.assertLessEqual(elapsed, COYOTE_GRACE_SEC + dt + 1e-6, f"Too late at {fps} FPS: {elapsed:.4f}s")
+
+    def test_portal_exit_vacating_tail_growth_shield_and_cooldown(self) -> None:
+        # 1. Portal exit on vacating tail (no growth_pending) is legal
+        sim = SnakeSimulation(cols=16, rows=12, mode=GameMode.PORTALS, seed=83)
+        sim.portals = [PortalPair(a=(6, 6), b=(3, 6), color_idx=0)]
+        sim.body.clear()
+        sim.body.extend([(5, 6), (4, 6), (3, 6)])
+        sim.direction = DIR_RIGHT
+        sim._step()
+        self.assertTrue(sim.alive)
+        self.assertEqual(sim.head, (3, 6))
+        self.assertEqual(sim.portal_cooldown, 1)
+
+        # 2. Portal exit on tail during pending growth is lethal without shield
+        sim2 = SnakeSimulation(cols=16, rows=12, mode=GameMode.PORTALS, seed=84)
+        sim2.portals = [PortalPair(a=(6, 6), b=(3, 6), color_idx=0)]
+        sim2.body.clear()
+        sim2.body.extend([(5, 6), (4, 6), (3, 6)])
+        sim2.growth_pending = 1
+        sim2.direction = DIR_RIGHT
+        sim2._step()
+        self.assertFalse(sim2.alive)
+        self.assertEqual(sim2.death_cause, "self")
+
+        # 3. Shield + portal + self-collision phases safely
+        sim3 = SnakeSimulation(cols=16, rows=12, mode=GameMode.PORTALS, seed=85)
+        sim3.portals = [PortalPair(a=(6, 6), b=(4, 5), color_idx=0)]
+        sim3.body.clear()
+        sim3.body.extend([(5, 6), (4, 6), (4, 5), (4, 4), (3, 4)])
+        sim3.has_shield = True
+        sim3.direction = DIR_RIGHT
+        sim3._step()
+        self.assertTrue(sim3.alive)
+        self.assertFalse(sim3.has_shield)
+        self.assertGreater(sim3.ghost_timer, 0.0)
+        self.assertEqual(sim3.head, (4, 5))
+
+        # 4. Portal cooldown prevents immediate re-entry on the very next step
+        sim4 = SnakeSimulation(cols=16, rows=12, mode=GameMode.PORTALS, seed=86)
+        sim4.portals = [PortalPair(a=(6, 6), b=(10, 6), color_idx=0)]
+        sim4.body.clear()
+        sim4.body.extend([(5, 6), (4, 6), (3, 6)])
+        sim4.direction = DIR_RIGHT
+        sim4._step()
+        self.assertEqual(sim4.head, (10, 6))
+        self.assertEqual(sim4.portal_cooldown, 1)
+        sim4.direction = DIR_LEFT
+        sim4.portals = [PortalPair(a=(9, 6), b=(2, 2), color_idx=0)]
+        sim4._step()
+        self.assertEqual(sim4.head, (9, 6))
+        self.assertEqual(sim4.portal_cooldown, 0)
+
+    def test_ai_wrapping_food_selection_and_portal_flood_count(self) -> None:
+        # Wrapping-aware nearest_food_pos chooses tile across wrap edge
+        sim = SnakeSimulation(cols=10, rows=8, mode=GameMode.WRAP, seed=87)
+        sim.body.clear()
+        sim.body.extend([(0, 4), (1, 4), (2, 4)])
+        sim.foods = [
+            FoodItem(pos=(9, 4), kind=FoodKind.APPLE, variant="tier1", points=10, growth=1),  # wrap dist = 1
+            FoodItem(pos=(5, 4), kind=FoodKind.APPLE, variant="tier1", points=10, growth=1),  # manhattan dist = 5
+        ]
+        self.assertEqual(sim.nearest_food_pos(), (9, 4))
+
+        # Portal-aware _flood_count escapes a walled pocket through a portal
+        sim2 = SnakeSimulation(cols=10, rows=8, mode=GameMode.PORTALS, seed=88)
+        sim2.body.clear()
+        sim2.body.extend([(8, 6), (7, 6), (6, 6)])
+        sim2.walls = {
+            (0, 1): WallBlock(pos=(0, 1)),
+            (1, 0): WallBlock(pos=(1, 0)),
+            (1, 1): WallBlock(pos=(1, 1)),
+        }
+        sim2.portals = [PortalPair(a=(0, 0), b=(4, 4), color_idx=0)]
+        self.assertGreater(sim2._flood_count((0, 0), limit=50), 10)
+
 
 if __name__ == "__main__":
     unittest.main()

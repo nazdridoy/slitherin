@@ -571,7 +571,7 @@ class SnakeSimulation:
                 if not self.coyote_active:
                     self.coyote_active = True
                     self.coyote_timer = 0.0
-                self.coyote_timer += self.tick_accum - self.tick_interval + dt
+                self.coyote_timer += self.tick_accum - self.tick_interval
                 self.tick_accum = self.tick_interval
                 if self.coyote_timer < COYOTE_GRACE_SEC:
                     break
@@ -607,10 +607,11 @@ class SnakeSimulation:
             next_pos = (raw_nx, raw_ny)
 
         # Resolve portal teleport BEFORE validating collisions so blocked exits are handled fairly
+        portal_ready = self.portal_cooldown == 0
         if self.portal_cooldown > 0:
             self.portal_cooldown -= 1
         portal_entry: GridPos | None = None
-        if self.portal_cooldown == 0 and (self.wraps or not self._is_out_of_bounds(next_pos)):
+        if portal_ready and (self.wraps or not self._is_out_of_bounds(next_pos)):
             portal_exit = self._portal_exit(next_pos)
             if portal_exit is not None:
                 portal_entry = next_pos
@@ -1198,6 +1199,9 @@ class SnakeSimulation:
         return False
 
     def _flood_count(self, start: GridPos, limit: int = 120) -> int:
+        ex_start = self._portal_exit(start)
+        if ex_start is not None:
+            start = ex_start
         blocked = set(self.walls.keys()) | self._body_collision_set()
         q: deque[GridPos] = deque([start])
         seen = {start}
@@ -1211,6 +1215,9 @@ class SnakeSimulation:
                 elif nx < 0 or nx >= self.cols or ny < 0 or ny >= self.rows:
                     continue
                 nxt = (nx, ny)
+                ex = self._portal_exit(nxt)
+                if ex is not None:
+                    nxt = ex
                 if nxt in seen or nxt in blocked:
                     continue
                 seen.add(nxt)
@@ -1222,7 +1229,16 @@ class SnakeSimulation:
         if not safe_foods:
             return None
         hx, hy = self.body[0]
-        return min(safe_foods, key=lambda f: abs(f.pos[0] - hx) + abs(f.pos[1] - hy)).pos
+
+        def _dist(f: FoodItem) -> int:
+            dx = abs(f.pos[0] - hx)
+            dy = abs(f.pos[1] - hy)
+            if self.wraps:
+                dx = min(dx, self.cols - dx)
+                dy = min(dy, self.rows - dy)
+            return dx + dy
+
+        return min(safe_foods, key=_dist).pos
 
     def choose_ai_direction(self) -> Direction | None:
         """Smart autonomous pilot for the live animated title screen."""
