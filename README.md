@@ -10,7 +10,7 @@ A 2D Snake game built with Python, [pygame-ce](https://pyga.me/), and NumPy. All
 - Input buffering (up to 3 queued turns) and a short grace window (~85 ms) before lethal collisions.
 - Combo multiplier (`x1`–`x5`) with rising chimes and visual feedback (particles, shockwaves, floating scores, brief hit-stop).
 - 8 game modes (scrollable menu), 3 speed presets (`Chill`, `Normal`, `Fast`), and 6 themes (`Botanical`, `Cyber`, `Obsidian`, `Sakura`, `Arctic`, `Sunset`).
-- Animated title screen with a live AI snake running at your selected mode and speed.
+- Animated title screen with a live AI snake running at your selected mode and speed.(Playable Main Menu? we will see...)
 - Multi-tier edibles, rare penalty-free **Shrink Tonic**, and shadow **Cursed** risk-reward items with randomized spawn pacing.
 - Procedural sound effects and theme-matched seamless background music loops synthesized via NumPy (`pygame.mixer`).
 - Per-mode high scores saved to `highscores.json`.

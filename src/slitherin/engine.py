@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import random
+import tempfile
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 from .config import (
     ALL_DIRS,
@@ -105,22 +110,49 @@ class SwallowWave:
 
 
 def load_highscores(path: Path = HIGHSCORE_FILE) -> dict[str, int]:
+    defaults = {m.value: 0 for m in GameMode}
     try:
         if path.exists():
             data = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(data, dict):
-                return {str(k): int(v) for k, v in data.items()}
-    except (OSError, ValueError, TypeError):
-        pass
-    return {m.value: 0 for m in GameMode}
+                result = dict(defaults)
+                for k, v in data.items():
+                    try:
+                        iv = int(v)
+                    except (ValueError, TypeError):
+                        continue
+                    if not isinstance(v, bool) and iv >= 0:
+                        result[str(k)] = iv
+                return result
+    except (OSError, ValueError, TypeError) as exc:
+        logger.warning("Failed to load high scores from %s: %s", path, exc)
+    return defaults
 
 
 def save_highscores(scores: dict[str, int], path: Path = HIGHSCORE_FILE) -> None:
+    tmp_path: Path | None = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(scores, indent=2, sort_keys=True), encoding="utf-8")
-    except OSError:
-        pass
+        sanitized = {
+            str(k): max(0, int(v))
+            for k, v in scores.items()
+            if not isinstance(v, bool)
+        }
+        payload = json.dumps(sanitized, indent=2, sort_keys=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".highscores-", suffix=".tmp", dir=str(path.parent))
+        tmp_path = Path(tmp_name)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, path)
+    except (OSError, ValueError, TypeError) as exc:
+        logger.warning("Failed to save high scores to %s: %s", path, exc)
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 class SnakeSimulation:
@@ -405,6 +437,10 @@ class SnakeSimulation:
             return False
         if not self.wraps and self._is_out_of_bounds(pos):
             return True
+        if self.portal_cooldown == 0:
+            portal_exit = self._portal_exit(pos)
+            if portal_exit is not None:
+                pos = portal_exit
         if pos in self.walls:
             return True
         if check_self and self.mode not in (GameMode.TAILBITE, GameMode.CHAOS) and self.ghost_timer <= 0:
@@ -570,7 +606,17 @@ class SnakeSimulation:
         else:
             next_pos = (raw_nx, raw_ny)
 
-        # Check collisions
+        # Resolve portal teleport BEFORE validating collisions so blocked exits are handled fairly
+        if self.portal_cooldown > 0:
+            self.portal_cooldown -= 1
+        portal_entry: GridPos | None = None
+        if self.portal_cooldown == 0 and (self.wraps or not self._is_out_of_bounds(next_pos)):
+            portal_exit = self._portal_exit(next_pos)
+            if portal_exit is not None:
+                portal_entry = next_pos
+                next_pos = portal_exit
+
+        # Check collisions against actual destination tile (including portal exit!)
         lethal_wall = (not self.wraps and self._is_out_of_bounds(next_pos))
         lethal_block = next_pos in self.walls
         self_hit = self.ghost_timer <= 0 and next_pos in self._body_collision_set()
@@ -603,6 +649,11 @@ class SnakeSimulation:
                 cause = "wall" if lethal_wall else ("obstacle" if lethal_block else "self")
                 self._die(cause)
                 return
+
+        if portal_entry is not None:
+            self.head_portal_pair = (portal_entry, next_pos)
+            self.events.append(SimEvent("portal", pos=portal_entry, target=next_pos))
+            self.portal_cooldown = 1
 
         # Tail Bite & Chaos modes: biting your own body severs the tail & deducts score
         if self.mode in (GameMode.TAILBITE, GameMode.CHAOS) and self_hit:
@@ -642,17 +693,6 @@ class SnakeSimulation:
             for seg_pos in severed_positions:
                 self.events.append(SimEvent("tail_sever", pos=seg_pos))
             return
-
-        # Portal teleport check
-        if self.portal_cooldown > 0:
-            self.portal_cooldown -= 1
-        portal_exit = self._portal_exit(next_pos)
-        if portal_exit is not None and self.portal_cooldown == 0:
-            # Ensure portal exit isn't blocked by self/wall unless ghost/zen
-            self.head_portal_pair = (next_pos, portal_exit)
-            self.events.append(SimEvent("portal", pos=next_pos, target=portal_exit))
-            next_pos = portal_exit
-            self.portal_cooldown = 1
 
         # Move head
         self.body.appendleft(next_pos)

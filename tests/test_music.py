@@ -53,6 +53,7 @@ class TestProceduralMusic(unittest.TestCase):
     def test_sound_engine_crossfade_and_duck(self) -> None:
         os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
         import pygame
+        from slitherin.audio import SoundEngine
 
         from slitherin.audio import SoundEngine
 
@@ -79,6 +80,24 @@ class TestProceduralMusic(unittest.TestCase):
             for _ in range(60):
                 se.update(1.0 / 60.0)
             self.assertAlmostEqual(se._slot_gain[se._active_slot], 0.0, places=2)
+        finally:
+            pygame.quit()
+
+    def test_audio_init_isolates_music_failure_from_sfx(self) -> None:
+        import os
+        from unittest.mock import patch
+
+        import pygame
+        from slitherin.audio import SoundEngine
+
+        os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+        pygame.init()
+        try:
+            with patch.object(SoundEngine, "set_theme", side_effect=RuntimeError("boom")):
+                se = SoundEngine(enabled=True, initial_theme="botanical")
+            self.assertTrue(se.available)
+            self.assertIn("golden", se._sounds)
+            self.assertIn("click", se._sounds)
         finally:
             pygame.quit()
 

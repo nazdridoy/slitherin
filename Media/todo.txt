@@ -1,0 +1,22 @@
+Slitherin Media Assets To-Do
+============================
+
+Existing files in Media/:
+- icon.png
+- Title.webp
+- Title-v0.2.0.webp
+- Title-v0.2.0-2.webp
+
+Needed for README / release presentation:
+- [ ] Title-v0.3.0.webp        Main menu screenshot showing the sorted scrollable 8-mode list (MODES 1-5 OF 8, scrollbar, peek row)
+- [ ] gameplay-classic.webp    Active Classic or Blitz gameplay showing food tiers, combo badge, and smooth interpolated snake
+- [ ] gameplay-chaos.webp      Chaos mode screenshot showing wrap, portal pair, walls, specials, and cursed items with smoke wisps
+- [ ] gameplay-tailbite.webp   Tail Bite mode clip/screenshot showing a tail sever and proportional score deduction floating text
+- [ ] cursed-items.webp        Close-up comparison of helpful power-ups (Chrono, Ghost, Shrink) vs cursed twins (Haste, Invert, Bloat)
+- [ ] themes-showcase.webp     Grid/collage of the 6 themes (Botanical, Cyber, Obsidian, Sakura, Arctic, Sunset)
+- [ ] gameplay-demo.gif        Short looping gameplay GIF (10-15 s) for the top of README.md
+- [ ] audio-demo.mp4           Optional short video with sound showcasing SFX and theme-matched procedural music crossfades
+
+Recommended capture specs:
+- Screenshots: 1200x820 (default window size), WebP format
+- GIF: ~800-960px wide, 15-20 fps, keep under 5-8 MB for fast README loading

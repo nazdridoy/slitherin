@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from slitherin.config import (
     DIR_DOWN,
@@ -12,7 +14,7 @@ from slitherin.config import (
     FoodKind,
     GameMode,
 )
-from slitherin.engine import FoodItem, PortalPair, SnakeSimulation
+from slitherin.engine import FoodItem, PortalPair, SnakeSimulation, WallBlock, load_highscores, save_highscores
 
 
 class TestSnakeSimulation(unittest.TestCase):
@@ -419,6 +421,97 @@ class TestSnakeSimulation(unittest.TestCase):
         chaos._step()
         self.assertTrue(chaos.alive)
         self.assertLess(len(chaos.body), 6)
+
+    def test_portal_exit_collision_validation_and_shield(self) -> None:
+        # 1. Portal exit blocked by obstacle wall kills without shield
+        sim = SnakeSimulation(cols=16, rows=12, mode=GameMode.PORTALS, seed=71)
+        sim.portals = [PortalPair(a=(6, 6), b=(10, 6), color_idx=0)]
+        sim.walls = {(10, 6): WallBlock(pos=(10, 6))}
+        sim.body.clear()
+        sim.body.extend([(5, 6), (4, 6), (3, 6)])
+        sim.direction = DIR_RIGHT
+        self.assertTrue(sim._is_lethal((6, 6)))
+        sim._step()
+        self.assertFalse(sim.alive)
+        self.assertEqual(sim.death_cause, "obstacle")
+
+        # 2. With Shield, portal exit obstacle is shattered and snake teleports through
+        sim2 = SnakeSimulation(cols=16, rows=12, mode=GameMode.PORTALS, seed=72)
+        sim2.portals = [PortalPair(a=(6, 6), b=(10, 6), color_idx=0)]
+        sim2.walls = {(10, 6): WallBlock(pos=(10, 6))}
+        sim2.has_shield = True
+        sim2.body.clear()
+        sim2.body.extend([(5, 6), (4, 6), (3, 6)])
+        sim2.direction = DIR_RIGHT
+        sim2._step()
+        self.assertTrue(sim2.alive)
+        self.assertFalse(sim2.has_shield)
+        self.assertNotIn((10, 6), sim2.walls)
+        self.assertEqual(sim2.head, (10, 6))
+
+        # 3. Portal exit blocked by self-body kills in PORTALS mode without shield/ghost
+        sim3 = SnakeSimulation(cols=16, rows=12, mode=GameMode.PORTALS, seed=73)
+        sim3.portals = [PortalPair(a=(6, 6), b=(4, 5), color_idx=0)]
+        sim3.body.clear()
+        sim3.body.extend([(5, 6), (4, 6), (4, 5), (4, 4), (3, 4)])
+        sim3.direction = DIR_RIGHT
+        sim3._step()
+        self.assertFalse(sim3.alive)
+        self.assertEqual(sim3.death_cause, "self")
+
+        # 4. In CHAOS mode, portal exit blocked by self-body severs tail instead of dying
+        sim4 = SnakeSimulation(cols=16, rows=12, mode=GameMode.CHAOS, seed=74)
+        sim4.portals = [PortalPair(a=(6, 6), b=(4, 5), color_idx=0)]
+        sim4.walls.clear()
+        sim4.body.clear()
+        sim4.body.extend([(5, 6), (4, 6), (4, 5), (3, 5), (2, 5), (1, 5)])
+        sim4.direction = DIR_RIGHT
+        sim4.score = 100
+        sim4._step()
+        self.assertTrue(sim4.alive)
+        self.assertEqual(sim4.head, (4, 5))
+        self.assertEqual(sim4.head_portal_pair, ((6, 6), (4, 5)))
+        self.assertLess(len(sim4.body), 6)
+
+    def test_highscores_atomic_save_and_corrupt_load_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "highscores.json"
+            save_highscores({"classic": 500, "wrap": -10}, p)
+            loaded = load_highscores(p)
+            self.assertEqual(loaded["classic"], 500)
+            self.assertEqual(loaded["wrap"], 0)
+            # Ensure no temp files were left behind
+            self.assertEqual(list(Path(tmp).glob("*.tmp")), [])
+
+            # Corrupt JSON falls back cleanly to zeroed defaults
+            p.write_text("{not valid json", encoding="utf-8")
+            recovered = load_highscores(p)
+            self.assertEqual(recovered[GameMode.CLASSIC.value], 0)
+            self.assertIn(GameMode.CHAOS.value, recovered)
+
+            # Negative, bool, and non-numeric entries are sanitized
+            p.write_text('{"classic": 250, "wrap": -5, "blitz": "bad", "zen": true}', encoding="utf-8")
+            sanitized = load_highscores(p)
+            self.assertEqual(sanitized["classic"], 250)
+            self.assertEqual(sanitized["wrap"], 0)
+            self.assertEqual(sanitized["blitz"], 0)
+            self.assertEqual(sanitized["zen"], 0)
+
+    def test_coyote_grace_accepts_buffered_safe_turn(self) -> None:
+        sim = SnakeSimulation(cols=10, rows=8, mode=GameMode.CLASSIC, seed=81)
+        sim.body.clear()
+        sim.body.extend([(9, 4), (8, 4), (7, 4)])
+        sim.direction = DIR_RIGHT
+        sim.tick_accum = sim.tick_interval  # right at wall-impact tick
+        sim.update(0.01)
+        self.assertTrue(sim.alive)
+        self.assertTrue(sim.coyote_active)
+        # Pressing a safe perpendicular turn clears coyote grace immediately
+        self.assertTrue(sim.queue_direction(DIR_UP))
+        self.assertFalse(sim.coyote_active)
+        sim.update(0.01)
+        self.assertTrue(sim.alive)
+        self.assertEqual(sim.head, (9, 3))
 
 
 if __name__ == "__main__":

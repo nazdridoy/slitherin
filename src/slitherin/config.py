@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import sys
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.3.1"
 WINDOW_TITLE = "Slitherin - Modern 2D Snake"
 DEFAULT_WIDTH = 1200
 DEFAULT_HEIGHT = 820

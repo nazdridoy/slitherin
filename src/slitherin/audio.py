@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 
 import numpy as np
 import pygame
 
 from .music import SAMPLE_RATE, build_theme_track
+
+logger = logging.getLogger(__name__)
 
 MUSIC_VOLUME = 0.30
 
@@ -52,11 +55,21 @@ class SoundEngine:
             pygame.mixer.set_reserved(2)
             self._music_channels = [pygame.mixer.Channel(0), pygame.mixer.Channel(1)]
             self.available = True
-            self._build_all()
-            if initial_theme is not None:
-                self.set_theme(initial_theme)
-        except pygame.error:
+        except pygame.error as exc:
+            logger.warning("Audio mixer initialization failed: %s", exc)
             self.available = False
+            return
+
+        try:
+            self._build_all()
+        except Exception as exc:
+            logger.warning("SFX synthesis failed (music may still play): %s", exc)
+
+        if initial_theme is not None:
+            try:
+                self.set_theme(initial_theme)
+            except Exception as exc:
+                logger.warning("Initial music theme '%s' failed to start: %s", initial_theme, exc)
 
     def _to_sound(self, mono_wave: np.ndarray, volume: float = 1.0) -> pygame.mixer.Sound:
         clipped = np.clip(mono_wave * volume, -0.98, 0.98)

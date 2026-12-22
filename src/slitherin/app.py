@@ -470,4 +470,6 @@ class SnakeApp:
 
             pygame.display.flip()
 
+        if pygame.mixer.get_init():
+            pygame.mixer.stop()
         pygame.quit()
