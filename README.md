@@ -2,7 +2,9 @@
 
 A 2D Snake game built with Python, [pygame-ce](https://pyga.me/), and NumPy. All graphics and sound effects are generated procedurally in code (no external image or audio assets).
 
-![Slitherin title screen](Media/Title-v0.2.0-2.webp)
+![Slitherin gameplay demo](Media/DemoPlay.gif)
+
+Full showcase video (with procedural audio): [Media/Slitherin.mp4](Media/Slitherin.mp4)
 
 ## Features
 
@@ -46,6 +48,10 @@ Timed items spawn alongside them:
 - **Cursed Items:** alluring shadow-smoke twins of regular edibles (deduct points, break combo, shrink length) and power-ups — **Bloat Tonic** (`-25` pts, `+3` length), **Haste** (`-20` pts, `1.38×` speed for `5.5 s`), and **Invert** (`-25` pts, flipped controls for `4.5 s`).
 
 See [GAMEINFO.md](GAMEINFO.md) for exact spawn weights, timers, scoring formulas, shield rules, and soundtrack details.
+
+## Themes
+
+![All 6 Slitherin themes](Media/All-Theme.png)
 
 ## Controls
 

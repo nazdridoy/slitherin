@@ -130,7 +130,7 @@ MODES: tuple[ModeInfo, ...] = (
     ModeInfo(
         GameMode.WALLS,
         "Gauntlet",
-        "WALLS",
+        "GAUNTLET",
         "Walls spawn as you eat.",
         "4",
     ),
